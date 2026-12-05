@@ -1,0 +1,188 @@
+TimeCreated      : 11/3/2026 9:13:57 AM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 5092
+                   User: DOMAIN\user1 (Active user)
+                   Component: Protection
+
+TimeCreated      : 11/3/2026 9:13:03 AM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Host Intrusion Prevention
+                   Object type: Subsystem
+                   Object name: Host Intrusion Prevention
+
+TimeCreated      : 11/3/2026 9:13:00 AM
+Id               : 235
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application started
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 5092
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Protection
+
+TimeCreated      : 11/3/2026 9:12:59 AM
+Id               : 2072
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Current usage status of Kaspersky Security Network ID[C049757C8A324722BA7689553DD8239D]: disabled.
+
+TimeCreated      : 11/3/2026 9:12:59 AM
+Id               : 2072
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Current usage status of Kaspersky Security Network ID[2653FCD4A03F4680BB21303C49C31D68]: disabled.
+
+TimeCreated      : 11/3/2026 7:58:39 AM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 4988
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Protection
+
+TimeCreated      : 11/3/2026 7:57:52 AM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Host Intrusion Prevention
+                   Object type: Subsystem
+                   Object name: Host Intrusion Prevention
+
+TimeCreated      : 11/3/2026 7:57:49 AM
+Id               : 235
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application started
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 4988
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Protection
+
+TimeCreated      : 11/3/2026 7:57:48 AM
+Id               : 2072
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Current usage status of Kaspersky Security Network ID[C049757C8A324722BA7689553DD8239D]: disabled.
+
+TimeCreated      : 11/3/2026 7:57:48 AM
+Id               : 2072
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Current usage status of Kaspersky Security Network ID[2653FCD4A03F4680BB21303C49C31D68]: disabled.
+
+TimeCreated      : 11/3/2026 7:55:47 AM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 2288
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Protection
+
+TimeCreated      : 11/3/2026 7:55:37 AM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Host Intrusion Prevention
+                   Object type: Subsystem
+                   Object name: Host Intrusion Prevention
+
+TimeCreated      : 11/3/2026 7:55:35 AM
+Id               : 235
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application started
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 2288
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Protection
+
+TimeCreated      : 11/3/2026 7:55:33 AM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 2288
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Protection
+
+TimeCreated      : 11/3/2026 7:55:32 AM
+Id               : 2072
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Current usage status of Kaspersky Security Network ID[C049757C8A324722BA7689553DD8239D]: disabled.
+
+TimeCreated      : 11/3/2026 7:55:32 AM
+Id               : 2072
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Current usage status of Kaspersky Security Network ID[2653FCD4A03F4680BB21303C49C31D68]: disabled.
+
+TimeCreated      : 10/15/2026 5:16:10 PM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 4976
+                   User: DOMAIN\user1 (Active user)
+                   Component: Protection
+
+TimeCreated      : 10/15/2026 5:15:21 PM
+Id               : 218
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application settings changed
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Host Intrusion Prevention
+                   Object type: Subsystem
+                   Object name: Host Intrusion Prevention
+
+TimeCreated      : 10/15/2026 5:15:18 PM
+Id               : 235
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Event type: Application started
+                   Name: avp.exe
+                   Application path: C:\Program Files (x86)\Kaspersky Lab\KES.12.5.0
+                   Process ID: 4976
+                   User: NT AUTHORITY\SYSTEM (System user)
+                   Component: Protection
+
+TimeCreated      : 10/15/2026 5:15:17 PM
+Id               : 2072
+LevelDisplayName : Information
+ProviderName     : avp
+Message          : Current usage status of Kaspersky Security Network ID[C049757C8A324722BA7689553DD8239D]: disabled.

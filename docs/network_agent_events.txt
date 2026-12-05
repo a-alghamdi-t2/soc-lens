@@ -1,0 +1,123 @@
+TimeCreated      : 11/12/2026 2:13:22 PM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 1:43:08 PM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1271 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 1:13:19 PM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 12:43:07 PM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1271 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 12:13:17 PM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 12:03:16 PM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Transport level error has occurred while connecting to http://203.0.113.10:13000: SSL authentication failure,
+                   the certificate is invalid or outdated.
+                   #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000: SSL authentication
+                   failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 11:43:07 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1271 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 11:13:14 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 10:43:07 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1271 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 9:58:14 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 9:43:06 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1271 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 8:58:10 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 8:43:10 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1277 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   failed to resolve the address.
+
+TimeCreated      : 11/12/2026 8:43:08 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1277 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: failed to resolve the address.
+
+TimeCreated      : 11/12/2026 6:50:23 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1277 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   failed to resolve the address.
+
+TimeCreated      : 11/12/2026 6:50:22 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1277 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: failed to resolve the address.
+
+TimeCreated      : 11/12/2026 6:05:08 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   SSL authentication failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 5:55:07 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Transport level error has occurred while connecting to http://203.0.113.10:13000: SSL authentication failure,
+                   the certificate is invalid or outdated.
+                   #1271 Transport level error has occurred while connecting to http://203.0.113.10:13000: SSL authentication
+                   failure, the certificate is invalid or outdated.
+
+TimeCreated      : 11/12/2026 5:50:07 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : EventsProcessorProxy: #1277 Transport level error has occurred while connecting to http://203.0.113.10:13000:
+                   failed to resolve the address.
+
+TimeCreated      : 11/12/2026 5:50:05 AM
+Id               : 3
+LevelDisplayName : Warning
+Message          : Failed to connect to Administration Server. #1277 Transport level error has occurred while connecting to
+                   http://203.0.113.10:13000: failed to resolve the address.

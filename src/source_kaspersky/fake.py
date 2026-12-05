@@ -1,0 +1,31 @@
+"""EVENT_SOURCE=kaspersky_fake: answers like the KSC API, from the lab data saved by the probe.
+
+Same records, same field names and the same rules (filter "> N", oldest first, a page limit),
+so the collector can be run and tested without KSC.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+DEFAULT_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "kaspersky"
+
+
+class FakeKsc:
+    def __init__(self, fixtures: Path = DEFAULT_FIXTURES, devices_key: str = "after_scan",
+                 files: tuple[str, ...] = ("lab_events.json", "lab_events_2.json")):
+        events = []
+        for name in files:
+            events += json.loads((fixtures / name).read_text(encoding="utf-8"))["events"]
+        self.events = sorted(events, key=lambda e: e["event_db_id"])
+        self.devices = json.loads((fixtures / "lab_devices.json").read_text(encoding="utf-8"))[devices_key]
+
+    def read_devices(self) -> list[dict[str, Any]]:
+        return [dict(d) for d in self.devices]
+
+    def highest_event_id(self) -> int | None:
+        return self.events[-1]["event_db_id"] if self.events else None
+
+    def read_events_after(self, after_id: int | None, limit: int) -> list[dict[str, Any]]:
+        start = -1 if after_id is None else after_id
+        return [dict(e) for e in self.events if e["event_db_id"] > start][:limit]

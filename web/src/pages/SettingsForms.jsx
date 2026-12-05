@@ -1,0 +1,412 @@
+import { useEffect, useState } from 'react';
+import { api, when } from '../api.js';
+import Icon from '../components/Icon.jsx';
+import NumberField from '../components/NumberField.jsx';
+import Switch from '../components/Switch.jsx';
+import { useData } from '../useData.js';
+import Loader from '../components/Loader.jsx';
+import { toast } from '../components/Toast.jsx';
+
+// Each threshold reads as a sentence: [before] [number] [after].
+const PARAM_TEXT = {
+  bases_max_age_days: ['Fails when the databases are older than', 'days'],
+  full_scan_max_age_days: ['Fails when the last full scan is older than', 'days'],
+  agent_contact_max_age_days: ['Fails when KSC has not heard from it for', 'days'],
+  max_silent_days: ['Fails when it stays silent for', 'days while visible'],
+  approved_versions: ['Approved Kaspersky versions', ''],
+};
+const CHECK_TEXT = {
+  antivirus_installed: 'Kaspersky protection is installed on the device.',
+  protection_running: 'Real-time protection is on and running.',
+  databases_up_to_date: 'Antivirus databases are fresh.',
+  recent_full_scan: 'A full scan finished recently.',
+  agent_in_contact: 'Network Agent talks to KSC regularly.',
+  no_threats_left: 'No detected threats were left untreated.',
+  in_managed_group: 'The device sits in a managed KSC group.',
+  no_restart_pending: 'No restart is waiting after an update.',
+  agent_responding_when_visible: 'Network Agent answers while the device is on the network.',
+  version_approved: 'The Kaspersky version is on your approved list.',
+};
+
+function Tags({ value, onChange }) {
+  const [text, setText] = useState('');
+  const add = () => { const t = text.trim(); if (t && !value.includes(t)) onChange([...value, t]); setText(''); };
+  return (
+    <div className="tags">
+      {value.map((v) => <span key={v} className="tag">{v}<button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(value.filter((x) => x !== v))}><Icon name="x" size={11} /></button></span>)}
+      <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }}
+        onBlur={add} placeholder={value.length ? 'Add another…' : 'Type, then press Enter'} aria-label="Add a value" />
+    </div>
+  );
+}
+
+// Appears at the bottom of the page while there are unsaved changes (or right after saving).
+function SaveBar({ dirty, busy, msg, onSave, onUndo, children }) {
+  if (!dirty && !msg) return null;
+  return (
+    <div className="save-bar" role="region" aria-label="Save changes">
+      {children}
+      <span className="msg">{msg ? <span className={msg.ok ? 'ok-text' : 'err-text'} role="status">{msg.text}</span> : 'You have unsaved changes.'}</span>
+      <button type="button" className="btn sm quiet" disabled={!dirty || busy} onClick={onUndo}>Undo</button>
+      <button type="button" className="btn sm primary" disabled={!dirty || busy} onClick={onSave}>{busy ? 'Saving' : 'Save changes'}</button>
+    </div>
+  );
+}
+
+function useEditor(data, key) {
+  const [draft, setDraft] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { if (data) { setDraft(structuredClone(data[key].value)); setSaved(data[key].value); } }, [data, key]);
+  const dirty = draft && saved && JSON.stringify(draft) !== JSON.stringify(saved);
+  async function save(body) {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api(`/settings/${key}`, { method: 'PUT', body: body ?? draft });
+      setSaved(r[key].value); setDraft(structuredClone(r[key].value));
+      setMsg({ ok: true, text: 'Saved. The collector uses it from its next cycle.' });
+      toast('Settings saved', 'The collector uses them from its next cycle.');
+      setTimeout(() => setMsg((m) => (m?.ok ? null : m)), 5000);
+    } catch (err) { setMsg({ ok: false, text: err.message }); toast.error("Couldn't save the settings", err.message); } finally { setBusy(false); }
+  }
+  return { draft, setDraft, dirty, busy, msg, save, undo: () => { setDraft(structuredClone(saved)); setMsg(null); } };
+}
+
+export function HealthSettings() {
+  const { data, error } = useData('/settings');
+  const e = useEditor(data, 'health');
+  if (error) return <div className="notice error">{error}</div>;
+  if (!e.draft) return <Loader text="Loading settings" />;
+  const checks = data.health.checks;
+  const set = (id, change) => e.setDraft((d) => ({ checks: { ...d.checks, [id]: { ...d.checks[id], ...change } } }));
+  const setParam = (id, k, v) => set(id, { params: { ...e.draft.checks[id].params, [k]: v } });
+  const on = checks.filter((c) => e.draft.checks[c.id]?.enabled);
+  const total = Math.round(on.reduce((s, c) => s + Number(e.draft.checks[c.id].weight || 0), 0) * 100) / 100;
+  const good = Math.abs(total - 100) < 0.01;
+
+  function shareEqually() {
+    const share = Math.round((100 / on.length) * 100) / 100;
+    e.setDraft((d) => {
+      const out = {};
+      Object.entries(d.checks).forEach(([id, c]) => {
+        const i = on.findIndex((x) => x.id === id);
+        out[id] = { ...c, weight: i < 0 ? 0 : i === on.length - 1 ? Math.round((100 - share * (on.length - 1)) * 100) / 100 : share };
+      });
+      return { checks: out };
+    });
+  }
+
+  return (
+    <>
+      <section className="card">
+        <div className="card-h">
+          <h2>Health checks</h2>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="btn sm" onClick={shareEqually} disabled={!on.length}>Share equally</button>
+            <button type="button" className="btn sm" onClick={() => e.setDraft(structuredClone(data.health.defaults))}>Use defaults</button>
+          </div>
+        </div>
+        <div className="card-b">
+          <p className="hint">A device's health is the sum of the weights of the checks it passes. If a check marked Critical fails, the device is Critical whatever its score.</p>
+          <div className="weight-bar" aria-label={`Weights add up to ${total}%`}>
+            {on.map((c, k) => <span key={c.id} title={`${c.label}: ${e.draft.checks[c.id].weight}%`}
+              style={{ flex: Number(e.draft.checks[c.id].weight) || 0, background: `hsl(${232 + (k % 5) * 9} ${70 - (k % 2) * 12}% ${70 - (k % 3) * 7}%)` }} />)}
+            {total < 100 && <span style={{ flex: 100 - total, background: 'transparent' }} />}
+          </div>
+          <span className={`total ${good ? 'good' : 'bad'}`} style={{ alignSelf: 'flex-start' }}>{good ? 'Weights add up to 100%' : `Weights add up to ${total}%. They must make 100%.`}</span>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="cl-head"><span>On</span><span>Check</span><span>Weight</span><span>Critical</span><span>When it fails</span></div>
+        {checks.map((c) => {
+          const v = e.draft.checks[c.id];
+          const params = Object.entries(v.params);
+          return (
+            <div key={c.id} className={`cl-row${v.enabled ? '' : ' off'}`}>
+              <Switch on={v.enabled} label={`${c.label}: on`} onChange={(x) => set(c.id, { enabled: x })} />
+              <span className="cl-name"><b>{c.label}</b><span className="muted">{CHECK_TEXT[c.id] || ''}</span></span>
+              {v.enabled ? (
+                <>
+                  <span className="cl-weight">
+                    <input type="range" min="0" max="100" step="0.5" value={v.weight} aria-label={`${c.label} weight`}
+                      style={{ '--fill': `${v.weight}%` }} onChange={(ev) => set(c.id, { weight: Number(ev.target.value) })} />
+                    <NumberField value={v.weight} min={0} max={100} step={0.5} suffix="%" width={100} label={`${c.label} weight`} onChange={(x) => set(c.id, { weight: x })} />
+                  </span>
+                  <span className="cl-crit"><Switch on={v.critical} label={`${c.label}: critical (failing it makes the device Critical)`} onChange={(x) => set(c.id, { critical: x })} /></span>
+                  <span className="cl-params">
+                    {params.length === 0 && <span className="faint">Pass or fail, no threshold</span>}
+                    {params.map(([k, val]) => {
+                      const [before, after] = PARAM_TEXT[k] || [k, ''];
+                      return Array.isArray(val)
+                        ? <span key={k} style={{ flex: 1 }}><Tags value={val} onChange={(x) => setParam(c.id, k, x)} /></span>
+                        : <span key={k} className="row wrap" style={{ gap: 8 }}>{before.replace('Fails when ', 'When ')}<NumberField value={val} min={0.5} max={365} step={0.5} width={96} label={before} onChange={(x) => setParam(c.id, k, x)} />{after}</span>;
+                    })}
+                  </span>
+                </>
+              ) : <span className="cl-off small faint">Off, not counted</span>}
+            </div>
+          );
+        })}
+      </section>
+      <SaveBar dirty={e.dirty} busy={e.busy} msg={e.msg} onSave={() => e.save()} onUndo={e.undo}>
+        <span className={`total ${good ? 'good' : 'bad'}`}>Total {total}%</span>
+      </SaveBar>
+    </>
+  );
+}
+
+const AGENT_FIELDS = [
+  ['Sweeps', [
+    ['sweep_interval_minutes', 'Sweep every (minutes)', 'How often devices with new events are swept.'],
+    ['batch_size', 'Events per run', 'How many events the agent reads in one call.'],
+    ['incident_min_severity', 'Open an incident from severity', 'A sweep finding at or above this opens an incident.', [1, 2, 3, 4]],
+    ['ignored_login_accounts', 'Ignored login accounts', 'Login audits from these accounts are left out of sweeps (comma-separated).', 'list'],
+  ]],
+  ['Limits', [
+    ['max_runs_per_cycle', 'Agent runs per collector cycle', 'Keeps Groq use bounded.'],
+    ['max_tool_calls', 'Tool calls per run', 'How many lookups the agent may make while reviewing.'],
+    ['chat_max_tool_calls', 'Tool calls per Ask question', 'For the Ask soc-lens bar and the terminal chat.'],
+    ['retry_minutes', 'Retry a failed review after (minutes)', ''],
+    ['max_tries', 'Tries before leaving it for a person', ''],
+  ]],
+  ['Memory', [
+    ['facts_need_approval', "The agent's memory changes need approval", 'Facts the agent adds, changes or retires wait on the device page until someone who can change settings approves them.', 'bool'],
+    ['fact_recent_days', 'Recent facts last (days)', 'How long the agent remembers short-lived facts about a device.'],
+    ['similar_cases_top', 'Similar past cases shown', 'How many earlier reviews the agent sees for comparison.'],
+  ]],
+];
+
+export function AgentSettings() {
+  const { data, error } = useData('/settings');
+  const e = useEditor(data, 'agent');
+  if (error) return <div className="notice error">{error}</div>;
+  if (!e.draft) return <Loader text="Loading settings" />;
+  const schema = data.agent.schema;
+  const set = (k, v) => e.setDraft((d) => ({ ...d, [k]: v }));
+  return (
+    <>
+      <p className="hint">How the agent reviews incidents and sweeps devices. Times are shown in {e.draft.display_timezone}.</p>
+      {AGENT_FIELDS.map(([group, fields]) => (
+        <section key={group} className="card">
+          <div className="card-h"><h2>{group}</h2></div>
+          <div className="form-rows">
+            {fields.map(([k, label, hint, kind]) => (
+              <div key={k} className="form-row">
+                <label htmlFor={k}><span>{label}</span>{hint && <span className="muted">{hint}</span>}</label>
+                {Array.isArray(kind) ? (
+                  <select id={k} className="input" value={e.draft[k]} onChange={(ev) => set(k, Number(ev.target.value))}>
+                    {kind.map((n) => <option key={n} value={n}>{n} of 4</option>)}
+                  </select>
+                ) : kind === 'bool' ? (
+                  <Switch on={e.draft[k]} label={label} onChange={(x) => set(k, x)} />
+                ) : kind === 'list' ? (
+                  <div style={{ width: 300 }}><Tags value={e.draft[k]} onChange={(x) => set(k, x)} /></div>
+                ) : (
+                  <NumberField id={k} value={e.draft[k]} min={schema[k]?.minimum ?? 0} max={schema[k]?.maximum ?? 100000} label={label} onChange={(x) => set(k, x)} />
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+      <SaveBar dirty={e.dirty} busy={e.busy} msg={e.msg} onSave={() => e.save()} onUndo={e.undo} />
+    </>
+  );
+}
+
+// What the agent may suggest: each template on offer, with "when to use it" in the analysts' words.
+function AgentTemplates() {
+  const { data, error, setData } = useData('/settings/templates');
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const pick = (items) => Object.fromEntries(items.map((t) => [t.task_id, { agent_can_suggest: t.agent_can_suggest, when_to_use: t.when_to_use }]));
+  useEffect(() => { if (data) setDraft(pick(data.items)); }, [data]);
+  if (error) return <div className="notice error">{error}</div>;
+  if (!draft) return <Loader text="Loading templates" />;
+  const saved = pick(data.items);
+  const changed = Object.keys(draft).filter((id) => saved[id] && JSON.stringify(draft[id]) !== JSON.stringify(saved[id]));
+  const set = (id, v) => setDraft((d) => ({ ...d, [id]: { ...d[id], ...v } }));
+
+  async function save() {
+    setBusy(true); setMsg(null);
+    try {
+      let r = data;
+      for (const id of changed) r = await api(`/actions/templates/${encodeURIComponent(id)}`, { method: 'PUT', body: draft[id] });
+      setData(r); setMsg({ ok: true, text: 'Saved. The agent sees it from its next review.' });
+      toast('Templates saved', 'The agent sees the change from its next review.');
+    } catch (err) { setMsg({ ok: false, text: err.message }); } finally { setBusy(false); }
+  }
+
+  return (
+    <>
+      <section className="card">
+        <div className="card-h"><h2>What the agent may suggest</h2></div>
+        <div className="card-b" style={{ paddingBottom: 12 }}>
+          <p className="hint" style={{ margin: 0 }}>The agent sees the ticked templates with their "when to use" text. What it suggests waits for a person to approve, on the sweep, the incident or the Actions page. Templates are KSC tasks whose name starts with {data.prefix ? <code>{data.prefix}</code> : 'anything (no prefix)'}; the prefix is changed on the Actions page.</p>
+        </div>
+        {data.items.length === 0 ? <p className="empty">No templates yet. Create a task in the KSC console{data.prefix ? <> named <code>{data.prefix} …</code></> : null}.</p> : (
+          <>
+            <div className="tpl-row tpl-head"><span>Agent</span><span>Template</span><span>When to use it</span></div>
+            {data.items.map((t) => {
+              const v = draft[t.task_id] || { agent_can_suggest: t.agent_can_suggest, when_to_use: t.when_to_use };
+              return (
+                <div key={t.task_id} className={`tpl-row${v.agent_can_suggest ? '' : ' off'}`}>
+                  <Switch on={v.agent_can_suggest} label={`The agent may suggest ${t.name}`} onChange={(x) => set(t.task_id, { agent_can_suggest: x })} />
+                  <span className="tpl-name">{t.name}</span>
+                  <input className="input" value={v.when_to_use} maxLength={500} disabled={!v.agent_can_suggest}
+                    aria-label={`When to use ${t.name}`} placeholder="When should the agent suggest it?"
+                    onChange={(e) => set(t.task_id, { when_to_use: e.target.value })} />
+                </div>
+              );
+            })}
+          </>
+        )}
+      </section>
+      <SaveBar dirty={changed.length > 0} busy={busy} msg={msg} onSave={save} onUndo={() => { setDraft(saved); setMsg(null); }} />
+    </>
+  );
+}
+
+export function ActionSettings() {
+  const { data, error } = useData('/settings');
+  const e = useEditor(data, 'actions');
+  if (error) return <div className="notice error">{error}</div>;
+  if (!e.draft) return <Loader text="Loading settings" />;
+  const set = (k, v) => e.setDraft((d) => ({ ...d, [k]: v }));
+  return (
+    <>
+      <AgentTemplates />
+      <section className="card">
+        <div className="card-h"><h2>Action runner</h2></div>
+        <div className="card-b" style={{ paddingBottom: 4 }}>
+          <p className="hint">The collector reads the templates from KSC, starts approved actions and follows them (python -m source_kaspersky.collect --actions).</p>
+        </div>
+        <div className="form-rows">
+          {[['timeout_hours', 'Stop waiting after (hours)', 'Devices that never ran it, for example because they were switched off, are marked as not run.'],
+            ['cleanup_wait_minutes', 'Delete the KSC task copy after at most (minutes)', 'Used only when KSC gave no event number for the run.']].map(([k, label, hint]) => (
+            <div key={k} className="form-row">
+              <label htmlFor={k}><span>{label}</span><span className="muted">{hint}</span></label>
+              <NumberField id={k} value={e.draft[k]} min={0.5} max={1000} step={0.5} label={label} onChange={(x) => set(k, x)} />
+            </div>
+          ))}
+        </div>
+      </section>
+      <SaveBar dirty={e.dirty} busy={e.busy} msg={e.msg} onSave={() => e.save()} onUndo={e.undo} />
+    </>
+  );
+}
+
+// soc-lens rules make notifications (never emailed) since 12/03, so they aren't offered here.
+const SOURCES = [['kaspersky', 'Kaspersky alerts'], ['agent', 'Found by the agent']];
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const SEV_OPTIONS = { k: [[0, 'Never on its own'], [1, 'Info or higher'], [2, 'Warning or higher'], [3, 'Error or higher'], [4, 'Critical only']],
+  a: [[0, 'Never on its own'], [1, '1 of 4 or higher'], [2, '2 of 4 or higher'], [3, '3 of 4 or higher'], [4, '4 of 4 only']] };
+
+const STATUS_COLOR = { sent: 'var(--ok)', failed: 'var(--crit)' };
+
+function Recent() {
+  const { data } = useData('/emails', 60);
+  if (!data) return null;
+  return (
+    <section className="card">
+      <div className="card-h"><h2>Latest emails</h2></div>
+      {data.items.length === 0 ? <p className="empty">None sent yet.</p> : (
+        <table className="table">
+          <colgroup><col style={{ width: 150 }} /><col /><col style={{ width: '30%' }} /><col style={{ width: 150 }} /></colgroup>
+          <thead><tr><th>Status</th><th>Subject</th><th>To</th><th className="right">When</th></tr></thead>
+          <tbody>
+            {data.items.slice(0, 10).map((n) => (
+              <tr key={n.id}>
+                <td><span className="status"><i style={{ background: STATUS_COLOR[n.status] || 'var(--faint)' }} />{n.status === 'no_recipients' ? 'Nobody to send to' : n.status === 'sent' ? 'Sent' : n.status === 'failed' ? 'Failed' : n.status}</span></td>
+                <td><div className="ell" title={n.subject}>{n.subject}</div>{n.error && <div className="small err-text ell" title={n.error}>{n.error}</div>}</td>
+                <td><div className="ell small muted" title={n.recipients.join(', ')}>{n.recipients.join(', ') || '–'}</div></td>
+                <td className="when">{when(n.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+export function NotificationSettings() {
+  const { data, error } = useData('/settings');
+  const e = useEditor(data, 'notifications');
+  const [test, setTest] = useState(null);
+  if (error) return <div className="notice error">{error}</div>;
+  if (!e.draft) return <Loader text="Loading settings" />;
+  const v = e.draft;
+  const set = (k, x) => e.setDraft((d) => ({ ...d, [k]: x }));
+  const people = data.notifications.recipients;
+  const names = (list) => (list.length ? list.map((p) => p.name || p.email).join(', ') : 'nobody yet');
+  async function sendTest(kind) {
+    setTest({ busy: kind });
+    try { const r = await api('/emails/test', { method: 'POST', body: { kind } }); setTest({ ok: true, text: `Example sent to ${r.to}.` }); toast('Example email sent', `Check the inbox of ${r.to}.`); }
+    catch (err) { setTest({ ok: false, text: err.message }); }
+  }
+  return (
+    <>
+      <p className="hint">Sent by the web app (python -m soc_web must be running) through the mail server in .env. People get them if they are admins or can get emails, and haven't turned them off on their account page.</p>
+
+      <section className="card">
+        <div className="form-row">
+          <div className="lbl"><b style={{ fontWeight: 600 }}>Incident emails</b>
+            <span className="muted">To {names(people.incident)}{v.incidents_on && v.incidents_since ? `. On since ${when(v.incidents_since)}.` : ''}</span></div>
+          <Switch on={v.incidents_on} label="Incident emails" onChange={(x) => set('incidents_on', x)} />
+        </div>
+        {v.incidents_on && (
+          <div className="form-rows" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="form-row" style={{ alignItems: 'start' }}><div className="lbl"><span>From these sources</span><span className="muted">Which kinds of incident can send an email.</span></div>
+              <div className="col" style={{ width: 220 }}>
+                {SOURCES.map(([k, l]) => (
+                  <div key={k} className="toggle-row"><span>{l}</span>
+                    <Switch on={v.sources.includes(k)} label={l} onChange={(x) => set('sources', x ? [...v.sources, k] : v.sources.filter((y) => y !== k))} /></div>
+                ))}
+              </div></div>
+            <div className="form-row"><label htmlFor="mk"><span>Kaspersky severity</span><span className="muted">Email when Kaspersky's severity is at least this.</span></label>
+              <select id="mk" className="input" value={v.min_kaspersky_severity} onChange={(ev) => set('min_kaspersky_severity', Number(ev.target.value))}>
+                {SEV_OPTIONS.k.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></div>
+            <div className="form-row"><label htmlFor="ma"><span>Agent severity</span><span className="muted">Or when the agent's severity is at least this.</span></label>
+              <select id="ma" className="input" value={v.min_agent_severity} onChange={(ev) => set('min_agent_severity', Number(ev.target.value))}>
+                {SEV_OPTIONS.a.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></div>
+            <div className="form-row"><label htmlFor="wr"><span>Wait for the agent (minutes)</span><span className="muted">So the email can say what the agent thinks. Sent anyway after this.</span></label>
+              <NumberField id="wr" value={v.wait_for_review_minutes} min={0} max={240} onChange={(x) => set('wait_for_review_minutes', x)} /></div>
+            <div className="form-row"><label htmlFor="gap"><span>At most one email every (minutes)</span><span className="muted">Incidents that arrive meanwhile go into the next email.</span></label>
+              <NumberField id="gap" value={v.min_minutes_between} min={0} max={1440} onChange={(x) => set('min_minutes_between', x)} /></div>
+            <div className="form-row"><label htmlFor="mx"><span>Incidents per email</span><span className="muted">The rest wait for the next email.</span></label>
+              <NumberField id="mx" value={v.max_per_email} min={1} max={50} onChange={(x) => set('max_per_email', x)} /></div>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="form-row">
+          <div className="lbl"><b style={{ fontWeight: 600 }}>Weekly report</b><span className="muted">To {names(people.weekly)}</span></div>
+          <Switch on={v.weekly_on} label="Weekly report" onChange={(x) => set('weekly_on', x)} />
+        </div>
+        {v.weekly_on && (
+          <div className="form-row" style={{ borderTop: '1px solid var(--line)' }}><div className="lbl"><span>Send it every</span><span className="muted">Asia/Riyadh time. It covers the 7 days before.</span></div>
+            <div className="row" style={{ gap: 8 }}>
+              <select className="input" style={{ width: 150 }} aria-label="Day" value={v.weekly_day} onChange={(ev) => set('weekly_day', Number(ev.target.value))}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
+              <select className="input" style={{ width: 100 }} aria-label="Hour" value={v.weekly_hour} onChange={(ev) => set('weekly_hour', Number(ev.target.value))}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}</select>
+            </div></div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-f" style={{ borderTop: 0 }}>
+          <span className="small muted grow">Send an example to yourself</span>
+          {test?.text && <span className={test.ok ? 'ok-text' : 'err-text'}>{test.text}</span>}
+          <button type="button" className="btn sm" disabled={Boolean(test?.busy)} onClick={() => sendTest('incident')}><Icon name="mail" size={13} />Incident email</button>
+          <button type="button" className="btn sm" disabled={Boolean(test?.busy)} onClick={() => sendTest('weekly')}><Icon name="mail" size={13} />Weekly report</button>
+        </div>
+      </section>
+      <Recent />
+      <SaveBar dirty={e.dirty} busy={e.busy} msg={e.msg} onSave={() => e.save()} onUndo={e.undo} />
+    </>
+  );
+}

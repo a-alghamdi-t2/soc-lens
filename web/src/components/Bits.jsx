@@ -1,0 +1,125 @@
+import { AGENT_COLOR, KASPERSKY_COLOR, KASPERSKY_SEV, TAB_INFO } from '../api.js';
+import { Link } from 'react-router-dom';
+import Icon from './Icon.jsx';
+
+// Small shared pieces: severities, the source of an incident, a device name, empty states and page headers.
+
+// Every "how bad" is the same soft chip (12/05), coloured through --c.
+// Kaspersky's severity: a glowing dot and the word.
+export function KSev({ value }) {
+  if (!value) return <span className="sev none" title="Kaspersky gave no severity">–</span>;
+  return <span className="sev" style={{ '--c': KASPERSKY_COLOR[value] }} title={`Kaspersky severity ${value} of 4`}><i />{KASPERSKY_SEV[value]}</span>;
+}
+
+// The agent's severity: four bars, filled up to the value, then "3/4".
+export function ASev({ value, short = false }) {
+  if (!value) return <span className="meter none" title="Not reviewed by the agent yet">{short ? '–' : 'Not reviewed'}</span>;
+  return (
+    <span className="meter" style={{ '--c': AGENT_COLOR[value] }} title={`The agent's severity: ${value} of 4`}>
+      <span>{[1, 2, 3, 4].map((n) => <b key={n} className={n <= value ? 'on' : undefined} />)}</span>{value}/4
+    </span>
+  );
+}
+
+export function Source({ tab, size = 13 }) {
+  const t = TAB_INFO[tab];
+  if (!t) return null;
+  return <span className="src"><Icon name={t.icon} size={size} color={t.color} />{t.label}</span>;
+}
+
+export function Device({ name, size = 14 }) {
+  return <span className="dev"><Icon name="devices" size={size} /><span className="ell">{name}</span></span>;
+}
+
+export function Empty({ text }) {
+  return <p className="empty">{text}</p>;
+}
+
+// A page's title. No line of text under it (12/05): the page itself says what it is.
+export function PageHead({ title, back, children }) {
+  return (
+    <header className="head">
+      <div className="col">
+        {back}
+        <h1>{title}</h1>
+      </div>
+      {children && <div className="row wrap">{children}</div>}
+    </header>
+  );
+}
+
+// A health score from 0 to 100 as a thin bar, coloured by how good it is.
+export function scoreColor(score, critical) {
+  if (critical || score < 50) return 'var(--crit)';
+  if (score < 80) return 'var(--err)';
+  return 'var(--ok)';
+}
+
+export function HealthBar({ score, critical }) {
+  return <div className="bar"><div style={{ width: `${Math.max(2, Math.min(100, score))}%`, background: scoreColor(score, critical) }} /></div>;
+}
+
+// A health score as a ring that fills up when the page opens (12/05).
+export function HealthRing({ score, critical, size = 132 }) {
+  const r = 52; const len = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(100, score));
+  const color = scoreColor(score, critical);
+  return (
+    <div className="ring-wrap" style={{ width: size, height: size, '--c': color }}>
+      <svg viewBox="0 0 120 120" width={size} height={size} role="img" aria-label={`Health ${Math.round(v)}%`}>
+        <circle cx="60" cy="60" r={r} className="ring-track" />
+        <circle cx="60" cy="60" r={r} className="ring-value" strokeDasharray={len} style={{ '--off': len * (1 - v / 100), '--len': len }} />
+      </svg>
+      <span className="ring-num">{Math.round(v)}<small>%</small></span>
+    </div>
+  );
+}
+
+// Answers from Ask soc-lens: paragraphs, bullet lists, **bold**, *italic*, `code` and simple tables. No HTML is trusted.
+// INC-12 becomes a link when `incidentHref` is given (only for people who can open the Incidents page).
+function inline(text, key, incidentHref, onLink) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\bINC-\d+\b|(?<![\w*])\*[^*\s][^*]*\*(?![\w*]))/g);
+  return parts.map((p, i) => {
+    const k = `${key}-${i}`;
+    if (p.startsWith('**') && p.endsWith('**') && p.length > 4) return <b key={k}>{p.slice(2, -2)}</b>;
+    if (p.startsWith('`') && p.endsWith('`') && p.length > 2) return <code key={k}>{p.slice(1, -1)}</code>;
+    if (/^INC-\d+$/.test(p)) {
+      return incidentHref ? <Link key={k} className="link accent" style={{ fontSize: 'inherit' }} to={incidentHref(p.slice(4))} onClick={onLink}>{p}</Link> : p;
+    }
+    if (p.length > 2 && p.startsWith('*') && p.endsWith('*')) return <i key={k}>{p.slice(1, -1)}</i>;
+    return p;
+  });
+}
+
+export function Answer({ text, incidentHref, onLink }) {
+  const lines = text.split('\n');
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) rows.push(lines[i].trim().slice(1, -1).split('|').map((c) => c.trim()));
+        i++;
+      }
+      blocks.push(
+        <div key={`t${i}`} className="answer-table"><table><thead><tr>{rows[0].map((c, j) => <th key={j}>{inline(c, `h${j}`, incidentHref, onLink)}</th>)}</tr></thead>
+          <tbody>{rows.slice(1).map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c, `c${k}${j}`, incidentHref, onLink)}</td>)}</tr>)}</tbody></table></div>,
+      );
+      continue;
+    }
+    if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, '')); i++; }
+      blocks.push(<ul key={`l${i}`}>{items.map((t, k) => <li key={k}>{inline(t, `li${k}`, incidentHref, onLink)}</li>)}</ul>);
+      continue;
+    }
+    if (line.trim()) {
+      const h = line.match(/^#{1,4}\s+(.*)$/);
+      blocks.push(h ? <p key={`p${i}`}><b>{h[1]}</b></p> : <p key={`p${i}`}>{inline(line, `p${i}`, incidentHref, onLink)}</p>);
+    }
+    i++;
+  }
+  return <div className="answer">{blocks}</div>;
+}

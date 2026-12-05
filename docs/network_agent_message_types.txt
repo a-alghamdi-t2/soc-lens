@@ -1,0 +1,60 @@
+Count Name
+----- ----
+  143 EventsProcessorProxy: ## Transport level error has occurred while connecting to http://#.#.#.#:#: SSL authentication failure,
+      the certificate is invalid or outdated.
+   76 Failed to connect to Administration Server. ## Transport level error has occurred while connecting to http://#.#.#.#:#: SSL
+      authentication failure, the certificate is invalid or outdated.
+   62 Failed to connect to Administration Server. ## ConnectionManager: #
+   30 Transport level error has occurred while connecting to http://#.#.#.#:#: SSL authentication failure, the certificate is
+      invalid or outdated.
+   25 Compute-intensive operations are available again since the system awoke from Sleep mode.
+   24 Device synchronization with the Administration Server has been postponed.
+   21 Updates are available for downloading. Version #, download delay #. The offline model of update download has been used.
+   20 Updates have been retrieved, version #. The offline model of update download has been used.
+   13 Failed to connect to Administration Server. ## Transport level error has occurred while connecting to http://#.#.#.#:#:
+      failed to resolve the address.
+    8 EventsProcessorProxy: ## Transport level error has occurred while connecting to http://#.#.#.#:#: failed to resolve the
+      address.
+    7 EventsProcessorProxy: ## Transport level error has occurred while connecting to http://#.#.#.#:#: general error #x# (Network
+      unreachable).
+    6 EventsProcessorProxy: ## Transport level error has occurred while connecting to http://#.#.#.#:#: general error #x# (Error in
+      socket operation. Operation timed out. Location - 'http://#.#.#.#:#'.).
+    5 Failed to connect to Administration Server. ## Transport level error has occurred while connecting to http://#.#.#.#:#:
+      general error #x# (Network unreachable).
+    4 Network Agent #.#.#.# (a) has started.
+    4 Windows Update Agent is ready.
+    4 Application 'Kaspersky Endpoint Security for Windows' has stopped.
+    4 Network Agent data backup completed successfully
+    4 Network Agent data backup.
+    4 Network Agent stopped
+    3 Failed connecting server ## Transport level error has occurred while connecting to http://#.#.#.#:#: SSL authentication
+      failure, the certificate is invalid or outdated.
+    3 Transport level error has occurred while connecting to http://#.#.#.#:#: failed to resolve the address.
+    3 'Kaspersky Endpoint Security for Windows' started
+    2 Critical Areas Scan has completed.
+    2 Policy of Kaspersky Endpoint Security for Windows has been updated.
+    2 Time of the last full scan has been successfully sent to Administration Server.
+    2 Failed to retrieve updates: Failed to connect to the server. Reason: '#'.
+    2 Transport level error has occurred while connecting to http://#.#.#.#:#: general error #x# (Network unreachable).
+    1 Transport level error has occurred while connecting to http://#.#.#.#:#: general error #x# (Error in socket operation.
+      Operation timed out. Location - 'http://#.#.#.#:#'.).
+    1 Registering connector for product 'KES' version #.#.#.# started
+    1 >>> Update & retranslation task: One of subtasks failed
+    1 EventsProcessorProxy: ## Transport level error has occurred while connecting to http://#.#.#.#:#: general error #x#E# (Error
+      was occured in transport layer. Error code - '-#'. Location - 'http://#.#.#.#:#').
+    1 Kaspersky Security Center Network Agent (#.#.#.#): Device 'Generic Monitor (HISENSE)' has been removed.
+    1 Server certificate changed (CN 'ksc-server#.example.local', thumbprint sha# '<thumbprint>')
+    1 'Kaspersky Endpoint Security for Windows' has requested access to application categories.
+    1 Registering connector for product 'KES' version #.#.#.# SUCCEEDED
+    1 Windows domain controller unavailable
+    1 Failed to download updates, version #. Cannot retrieve the file from Administration Server: 'updates/kdb/i#/vho#.kdc',
+      checksum: 'AF#C#F#DE#E#D#E#E#CCE#FC#'. The offline model of update download is used.
+    1 Policy of Kaspersky Security Center Network Agent has been updated.
+    1 Patch '{#d#a#-#a#-#c#-#e#-ebf#ea#b#d}' is run to update the product. Product Name: '#'. Product Version: '#.#.#.#'. Product
+      Language: 'en'.
+    1 Notifying server about nagent uninstalling...
+    1 Nagent uninstallation detected
+    1 ...new integration with Administration Server has completed successfully
+    1 New integration with Administration Server started...
+    1 Patch '{#d#a#-#a#-#c#-#e#-ebf#ea#b#d}' is successfully update the product. Product Name: '#'. Apply description: Patch was
+      installed succesfully.

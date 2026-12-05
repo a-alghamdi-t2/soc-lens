@@ -1,0 +1,112 @@
+from seed import SRV
+from webhelp import ADMIN, analyst_for
+
+
+def test_request_approve_and_reject_actions(site):
+    app, admin, ids = site
+    body = admin.get("/api/actions").json()
+    assert body["counts"] == {"waiting": 1, "running": 0, "finished": 0}  # the agent's request from the seed
+    assert {d["name"] for d in admin.get("/api/actions/devices").json()["items"]} == {"KSC-SRV", "LAB-PC01"}
+
+    r = admin.post("/api/actions", json={"template_id": "102", "device_ids": [SRV], "reason": "Databases are old"})
+    new_id = r.json()["id"]
+    again = admin.post("/api/actions", json={"template_id": "102", "device_ids": [SRV], "reason": "again"})
+    assert again.status_code == 400 and "already have an open request" in again.json()["detail"]
+    assert admin.post("/api/actions", json={"template_id": "108", "device_ids": [], "reason": "x"}).status_code == 400
+    hidden = admin.post("/api/actions", json={"template_id": "50", "device_ids": [SRV], "reason": "x"})  # not "soc-lens:"
+    assert hidden.status_code == 400 and "not available" in hidden.json()["detail"]
+    assert admin.post("/api/actions", json={"kind": "full_scan", "device_ids": [SRV], "reason": "x"}).status_code == 422
+
+    assert admin.post(f"/api/actions/{new_id}/approve", json={}).status_code == 200
+    assert admin.post(f"/api/actions/{new_id}/approve", json={}).status_code == 400  # not pending any more
+    pending = next(a for a in admin.get("/api/actions?group=waiting").json()["items"])
+    assert admin.post(f"/api/actions/{pending['id']}/reject", json={"note": ""}).status_code == 400  # needs a reason
+    assert admin.post(f"/api/actions/{pending['id']}/reject", json={"note": "Lab test only"}).status_code == 200
+    body = admin.get("/api/actions").json()
+    assert body["counts"] == {"waiting": 0, "running": 1, "finished": 1}
+    decided = {a["id"]: a for a in body["items"]}
+    assert decided[new_id]["status"] == "approved" and decided[new_id]["decided_by"] == ADMIN
+
+
+def test_actions_need_the_page_and_approving_needs_the_ability(site):
+    app, admin, ids = site
+    no_page = analyst_for(app, admin)
+    assert no_page.get("/api/actions").status_code == 403
+    requester = analyst_for(app, admin, pages=["actions"], email="requester@example.com")
+    r = requester.post("/api/actions", json={"template_id": "108", "device_ids": [SRV], "reason": "Check the server"})
+    assert r.status_code == 200
+    assert requester.post(f"/api/actions/{r.json()['id']}/approve", json={}).status_code == 403
+    approver = analyst_for(app, admin, pages=["actions"], abilities=["approve_actions"], email="approver@example.com")
+    assert approver.post(f"/api/actions/{r.json()['id']}/approve", json={}).status_code == 200
+
+
+def test_templates_prefix_and_what_the_agent_sees(site):
+    app, admin, ids = site
+    t = admin.get("/api/actions/templates").json()
+    assert t["prefix"] == "soc-lens:" and t["ksc_tasks"] == 3
+    assert [x["name"] for x in t["items"]] == ["soc-lens: Full scan", "soc-lens: Update databases"]
+    t = admin.put("/api/actions/templates/prefix", json={"prefix": ""}).json()
+    assert [x["task_id"] for x in t["items"]] == ["108", "102", "50"]  # empty: every KSC task
+    admin.put("/api/actions/templates/prefix", json={"prefix": "soc-lens:"})
+    t = admin.put("/api/actions/templates/102", json={"agent_can_suggest": False, "when_to_use": " Old databases "}).json()
+    row = next(x for x in t["items"] if x["task_id"] == "102")
+    assert (row["agent_can_suggest"], row["when_to_use"]) == (False, "Old databases")
+    assert admin.put("/api/actions/templates/999", json={"agent_can_suggest": True}).status_code == 400
+    log = admin.get("/api/changelog?kind=actions").json()["items"]
+    assert [x["key"] for x in log][:3] == ["template:102", "action_prefix", "action_prefix"]
+    assert "action_prefix" not in [x["key"] for x in admin.get("/api/changelog?kind=settings").json()["items"]]
+
+    viewer = analyst_for(app, admin, pages=["actions"], email="viewer@example.com")
+    assert viewer.get("/api/actions/templates").status_code == 200
+    assert viewer.put("/api/actions/templates/prefix", json={"prefix": ""}).status_code == 403
+    assert viewer.put("/api/actions/templates/102", json={"agent_can_suggest": True}).status_code == 403
+
+
+def test_settings_are_checked_before_saving(site, db_url):
+    app, admin, ids = site
+    s = admin.get("/api/settings").json()
+    health = s["health"]["value"]
+    assert len(health["checks"]) == 10 and s["agent"]["value"]["batch_size"] == 50
+    assert s["agent"]["schema"]["batch_size"]["maximum"] == 500
+
+    bad = {"checks": {**health["checks"], "recent_full_scan": {**health["checks"]["recent_full_scan"], "weight": 50}}}
+    r = admin.put("/api/settings/health", json=bad)
+    assert r.status_code == 400 and "add up to 100" in r.json()["detail"]
+
+    checks = health["checks"]
+    checks["recent_full_scan"]["params"]["full_scan_max_age_days"] = 14
+    assert admin.put("/api/settings/health", json={"checks": checks}).status_code == 200
+    assert admin.get("/api/settings").json()["health"]["value"]["checks"]["recent_full_scan"]["params"]["full_scan_max_age_days"] == 14
+
+    agent = s["agent"]["value"]
+    assert admin.put("/api/settings/agent", json={**agent, "batch_size": 9999}).status_code == 400
+    r = admin.put("/api/settings/agent", json={**agent, "batch_size": 80, "display_timezone": "Mars/Base"})
+    assert r.json()["agent"]["value"]["batch_size"] == 80 and r.json()["agent"]["value"]["display_timezone"] == "Asia/Riyadh"
+    assert admin.put("/api/settings/actions", json={"timeout_hours": 12, "cleanup_wait_minutes": 30}).status_code == 200
+    assert admin.put("/api/settings/rules", json={}).status_code == 422
+
+    log = admin.get("/api/changelog?kind=settings").json()["items"]
+    assert [x["key"] for x in log] == ["actions", "agent", "health_checks"] and log[0]["changed_by"] == ADMIN
+
+
+def test_settings_need_the_ability(site):
+    app, admin, ids = site
+    analyst = analyst_for(app, admin)
+    assert analyst.get("/api/settings").status_code == 403
+    editor = analyst_for(app, admin, abilities=["change_settings"], email="editor@example.com")
+    assert editor.get("/api/settings").status_code == 200
+    assert editor.get("/api/users").status_code == 403  # users stay with admins
+
+
+def test_change_log_lists_every_kind(site):
+    app, admin, ids = site
+    admin.post(f"/api/incidents/{ids['threat']}/close", json={"note": "lab"})
+    admin.post("/api/actions", json={"template_id": "108", "device_ids": [SRV], "reason": "check"})
+    everything = admin.get("/api/changelog").json()["items"]
+    keys = [x["key"] for x in everything]
+    assert any(k.startswith("action:") for k in keys) and f"incident:{ids['threat']}" in keys
+    assert any(k.startswith("user:") for k in keys)
+    assert all(x["key"].startswith("incident:") for x in admin.get("/api/changelog?kind=incidents").json()["items"])
+    page = admin.get("/api/changelog?before=" + str(everything[0]["id"])).json()["items"]
+    assert page[0]["id"] < everything[0]["id"]
+    assert admin.get("/api/changelog?q=incident").json()["items"][0]["key"] == f"incident:{ids['threat']}"
