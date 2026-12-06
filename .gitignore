@@ -5,5 +5,3 @@ __pycache__/
 probe-output/
 certs/
 logs/
-node_modules/
-.pytest_cache/

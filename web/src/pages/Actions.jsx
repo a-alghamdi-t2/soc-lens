@@ -60,19 +60,17 @@ function Templates({ data, canEdit, onSaved }) {
   return (
     <section className="card tpl-bar">
       <span className="q-icon"><Icon name="rules" size={16} /></span>
-      <div className="col grow" style={{ gap: 2 }}>
-        <b className="row" style={{ gap: 8, fontSize: 13.5 }}>Templates
-          <span className="badge accent">{data.items.length} of {data.ksc_tasks} KSC tasks</span>
-        </b>
+      <div className="col grow" style={{ gap: 6 }}>
         {!editing && (
-          <span className="small muted row wrap" style={{ gap: 6 }}>
-            {data.prefix ? <>Names starting with <code>{data.prefix}</code></> : 'Every KSC task (no prefix)'}
-            <span className="faint" title={`New KSC tasks${data.prefix ? ` starting with "${data.prefix}"` : ''} show here within a minute.`}>· new ones appear within a minute</span>
-          </span>
+          <div className="tpl-line" title="KSC tasks whose name starts with this show as templates, within a minute.">
+            <b>Prefix</b>
+            {data.prefix ? <code>{data.prefix}</code> : <span className="muted">none, every KSC task</span>}
+            <span className="tpl-count">{data.items.length} of {data.ksc_tasks} KSC tasks</span>
+          </div>
         )}
         {editing && (
-          <form className="row wrap" style={{ gap: 8, marginTop: 6 }} onSubmit={(e) => { e.preventDefault(); if (next !== data.prefix) setAsking(true); else setEditing(false); }}>
-            <label htmlFor="prefix" className="sr-only">Template prefix</label>
+          <form className="row wrap" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); if (next !== data.prefix) setAsking(true); else setEditing(false); }}>
+            <label htmlFor="prefix" className="tpl-line"><b>Prefix</b></label>
             <input id="prefix" className="input" style={{ flex: '0 1 240px', height: 32 }} autoFocus value={value} maxLength={100}
               onChange={(e) => setValue(e.target.value)} placeholder="Empty: every KSC task" />
             <button className="btn primary sm">Save</button>
@@ -81,7 +79,7 @@ function Templates({ data, canEdit, onSaved }) {
         )}
         {error && <div className="notice error" style={{ marginTop: 6 }}>{error}</div>}
       </div>
-      {canEdit && !editing && <button type="button" className="btn sm" onClick={() => { setValue(data.prefix); setEditing(true); }}><Icon name="edit" size={13} />Prefix</button>}
+      {canEdit && !editing && <button type="button" className="btn sm" onClick={() => { setValue(data.prefix); setEditing(true); }}><Icon name="edit" size={13} />Change</button>}
       {asking && (
         <Confirm title="Change the template prefix?" yes="Change prefix" onYes={save} onNo={() => setAsking(false)}
           text={next ? `From now on, only KSC tasks whose name starts with "${next}" will show as templates. Waiting requests for other templates can't be approved.`

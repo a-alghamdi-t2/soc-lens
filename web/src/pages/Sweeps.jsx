@@ -83,7 +83,7 @@ const SHOW = [['all', 'All'], ['findings', 'With findings'], ['memory', 'Memory 
 function MemoryCell({ r }) {
   if (!r.memory_waiting && !r.memory_saved) return <span className="faint">–</span>;
   return (
-    <span className="row" style={{ gap: 6 }}>
+    <span className="row" style={{ gap: 6, justifyContent: 'center' }}>
       {r.memory_waiting > 0 && <span className="badge crit" title="Memory suggestions waiting for a person"><span className="dot" />{r.memory_waiting} to review</span>}
       {r.memory_saved > 0 && <span className="badge ok" title="Memory saved from this sweep">+{r.memory_saved}</span>}
     </span>
@@ -132,25 +132,24 @@ export default function Sweeps() {
           {!data && !error && <Loader text="Loading sweeps" />}
           {data && items.length === 0 && <Empty text={show === 'all' && !device ? 'No sweeps yet. They run when the collector starts with the agent turned on.' : 'No sweeps match.'} />}
           {items.length > 0 && (
-            <table className="table">
-              <colgroup><col style={{ width: 88 }} /><col /><col style={{ width: 100 }} /><col style={{ width: 150 }} /><col style={{ width: 170 }} /><col style={{ width: 130 }} /></colgroup>
-              <thead><tr><th>Run</th><th>Device</th><th>Events read</th><th>Findings</th><th>Memory</th><th className="right">Started</th></tr></thead>
+            <table className="table cols">
+              <colgroup><col style={{ width: 96 }} /><col /><col style={{ width: 130 }} /><col style={{ width: 120 }} /><col style={{ width: 130 }} /><col style={{ width: 170 }} /><col style={{ width: 120 }} /></colgroup>
+              <thead><tr><th>Run</th><th>Device</th><th className="c">Events read</th><th className="c">Findings</th><th className="c">Agent</th><th className="c">Memory</th><th className="c">Started</th></tr></thead>
               <tbody>
                 {items.map((r, k) => (
                   <Fragment key={r.id}>
                     {(k === 0 || DAY(items[k - 1].started_at) !== DAY(r.started_at)) && (
-                      <tr className="day-row"><td colSpan={6}>{dayLabel(DAY(r.started_at))}</td></tr>
+                      <tr className="day-row"><td colSpan={7}>{dayLabel(DAY(r.started_at))}</td></tr>
                     )}
                     <tr className={`click${String(r.id) === id ? ' sel' : ''}${r.findings ? '' : ' quiet-row'}`} tabIndex={0}
                       onClick={() => open(r.id)} onKeyDown={(e) => { if (e.key === 'Enter') open(r.id); }}>
                       <td className="key">{runKey(r.id)}</td>
                       <td><div className="t1"><Device name={r.device_name} /></div>{r.status !== 'ok' && <div className="t2">{STATUS[r.status] || r.status}</div>}</td>
-                      <td className="num-tab">{r.event_count}</td>
-                      <td>{r.findings
-                        ? <ASev value={r.max_severity} short />
-                        : <span className="faint">Nothing notable</span>}{r.findings > 1 && <span className="small muted" style={{ marginLeft: 6 }}>×{r.findings}</span>}</td>
-                      <td><MemoryCell r={r} /></td>
-                      <td className="when">{clockTime(r.started_at)}</td>
+                      <td className="c num-tab">{r.event_count}</td>
+                      <td className="c num-tab">{r.findings ? <b className="count-num">{r.findings}</b> : <span className="faint">0</span>}</td>
+                      <td className="c">{r.findings ? <ASev value={r.max_severity} short /> : <span className="faint">–</span>}</td>
+                      <td className="c"><MemoryCell r={r} /></td>
+                      <td className="c when-c">{clockTime(r.started_at)}</td>
                     </tr>
                   </Fragment>
                 ))}
