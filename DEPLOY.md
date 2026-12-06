@@ -96,43 +96,6 @@ cd /opt/soc-lens
 
 Run this again after every update. It only applies what is new.
 
-## 7. Run both parts as services
-
-`/etc/systemd/system/soc-lens-web.service`:
-
-```ini
-[Unit]
-Description=soc-lens web app
-After=network-online.target postgresql.service
-
-[Service]
-WorkingDirectory=/opt/soc-lens
-ExecStart=/opt/soc-lens/.venv/bin/python -m soc_web --host 127.0.0.1 --port 8000
-Restart=always
-RestartSec=5
-User=soclens
-
-[Install]
-WantedBy=multi-user.target
-```
-
-`/etc/systemd/system/soc-lens-collector.service`:
-
-```ini
-[Unit]
-Description=soc-lens collector
-After=network-online.target postgresql.service
-
-[Service]
-WorkingDirectory=/opt/soc-lens
-ExecStart=/opt/soc-lens/.venv/bin/python -m source_kaspersky.collect --every 60 --agent --actions
-Restart=always
-RestartSec=10
-User=soclens
-
-[Install]
-WantedBy=multi-user.target
-```
 
 Collector options:
 
@@ -149,48 +112,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now soc-lens-web soc-lens-collector
 ```
 
-## 8. Nginx
-
-Add this inside the existing `server { ... }` block for `ds.t2.sa`:
-
-```nginx
-location /soclens/ {
-    proxy_pass http://127.0.0.1:8000;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_read_timeout 300s;
-}
-location = /soclens { return 301 /soclens/; }
-```
-
-```bash
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-The 300-second timeout leaves time for questions to the agent ("Ask soc-lens"), which can take a while.
-
-## 9. Check that it works
+## 7 Check that it works
 
 1. Open `https://ds.t2.sa/soclens` and sign in with `WEB_ADMIN_EMAIL` and `WEB_ADMIN_PASSWORD`.
 2. In the top bar, the KSC badge turns green once the collector has saved events.
-3. Logs:
-
-```bash
-sudo journalctl -u soc-lens-web -f
-sudo journalctl -u soc-lens-collector -f
-```
-
-## Updating to a new version
-
-```bash
-sudo systemctl stop soc-lens-collector soc-lens-web
-cd /opt/soc-lens
-sudo -u soclens unzip -o /path/to/soc-lens-new.zip -d /opt/soc-lens
-sudo -u soclens .venv/bin/pip install -r requirements.txt
-sudo -u soclens .venv/bin/python scripts/migrate.py
-sudo systemctl start soc-lens-web soc-lens-collector
-```
-
-The zip never contains `.env` or `certs/`, so both stay as they are.
