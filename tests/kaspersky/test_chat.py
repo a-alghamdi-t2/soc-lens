@@ -124,8 +124,12 @@ def test_small_talk_and_the_rules_are_in_the_instructions():
     text = chat_prompt(AgentSettings(), NOW)
     for line in ("Greetings, thanks and small talk need no tools", "write its number and whose it is",
                  "never more (\"all events\") than you searched", "check its dates and whether later events show it was resolved",
-                 "Causes come before their effects", "Write incidents as INC-12 and events as \"event 2638\"",
-                 "an analyst does that on the Actions or Incidents page"):
+                 "Causes come before their effects", "Write incidents as INC-12, sweeps as RUN-90 and events as \"event 2638\"",
+                 "an analyst does that on the Actions or Incidents page",
+                 # 12/06 test round
+                 "always need a fresh look at the latest events", "never \"the cause\" or \"the root cause\"",
+                 "Never name your tools", "no HTML (no <br>)", "decline in one short sentence",
+                 "Keep the answer as short as the question"):
         assert line in text, line
     assert "actions come later" not in text
 

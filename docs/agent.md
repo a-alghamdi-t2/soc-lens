@@ -106,6 +106,13 @@ Agreed with the user before building.
 - Code checks the answer: any other value is sent back once with the reason. Case and spaces at the ends don't matter; it is saved with KSC's spelling. A template becomes a pending request linked to the finding (and its incident), shown with Approve and Reject on the sweep, the incident and the Actions page.
 - "contact_user" and "check_with_it" stay advice only.
 
+## Chat agent test round (12/06)
+Tested easy, follow-up, hard, edge and off-topic questions in the lab. Changes agreed:
+- `citations.py`: only "incident #12" becomes INC-12. A bare "#1963" stays (it was KSC's error code and became INC-1963).
+- Instruction lines: questions about now always get a fresh look at the latest events; no "root cause" without an event showing it, and no invented details ("manually"); never name tools or add 【】 / "Source:" marks; sweeps as RUN-90; off-topic requests (weather, poems, personal life) get one polite sentence; answers as short as the question; plain Markdown, no HTML.
+- The answer display shows `<br>` as a line break and drops any 【...】 mark that slips through.
+- Not changed, by choice: carrying a device over to a follow-up question, asking which device "the other device" is, internal names (agent_finding, check_with_it), the out-of-date warning.
+
 ## Rules for the instructions (decided)
 
 - General, never fitted to the lab: no lab events, devices, dates or test files in them (a test checks this).

@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
-import { ActionSettings, AgentSettings, HealthSettings, NotificationSettings } from './SettingsForms.jsx';
+import { ActionSettings, AgentSettings, CollectionSettings, HealthSettings, NotificationSettings } from './SettingsForms.jsx';
 import Users from './Users.jsx';
 import { toast } from '../components/Toast.jsx';
 
@@ -48,6 +48,7 @@ export default function Settings() {
         <PageHead title="Settings" />
         <nav className="tabs" aria-label="Settings sections">
           {user.is_admin && <NavLink to="/settings/users" className={tab}>Users</NavLink>}
+          {editor && <NavLink to="/settings/collection" className={tab}>Collection</NavLink>}
           {editor && <NavLink to="/settings/health" className={tab}>Health checks</NavLink>}
           {editor && <NavLink to="/settings/agent" className={tab}>Agent</NavLink>}
           {editor && <NavLink to="/settings/actions" className={tab}>Actions</NavLink>}
@@ -58,6 +59,7 @@ export default function Settings() {
       <Routes>
         {user.is_admin && <Route path="users" element={<Users />} />}
         {user.is_admin && <Route path="mail" element={<Mail />} />}
+        {editor && <Route path="collection" element={<CollectionSettings />} />}
         {editor && <Route path="health" element={<HealthSettings />} />}
         {editor && <Route path="agent" element={<AgentSettings />} />}
         {editor && <Route path="actions" element={<ActionSettings />} />}

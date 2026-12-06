@@ -77,7 +77,14 @@ export function HealthRing({ score, critical, size = 132 }) {
 
 // Answers from Ask soc-lens: paragraphs, bullet lists, **bold**, *italic*, `code` and simple tables. No HTML is trusted.
 // INC-12 becomes a link when `incidentHref` is given (only for people who can open the Incidents page).
+// A <br> the model writes becomes a real line break (12/06); any other HTML stays plain text.
 function inline(text, key, incidentHref, onLink) {
+  const pieces = text.split(/<br\s*\/?>/i);
+  if (pieces.length > 1) return pieces.flatMap((t, n) => (n ? [<br key={`${key}-br${n}`} />] : []).concat(inlineParts(t, `${key}-${n}`, incidentHref, onLink)));
+  return inlineParts(text, key, incidentHref, onLink);
+}
+
+function inlineParts(text, key, incidentHref, onLink) {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\bINC-\d+\b|(?<![\w*])\*[^*\s][^*]*\*(?![\w*]))/g);
   return parts.map((p, i) => {
     const k = `${key}-${i}`;
@@ -92,7 +99,9 @@ function inline(text, key, incidentHref, onLink) {
 }
 
 export function Answer({ text, incidentHref, onLink }) {
-  const lines = text.split('\n');
+  // Tidy what the model may add anyway (12/06): source marks like 【search_events】 are dropped.
+  const clean = text.replace(/【[^】]*】/g, '');
+  const lines = clean.split('\n');
   const blocks = [];
   let i = 0;
   while (i < lines.length) {

@@ -6,8 +6,9 @@ incidents as "#12" or "in_incident": [12] and events as "id": 2638, "ids": [...]
 
 import re
 
-# "#12" in an answer is an incident, unless it is someone else's number ("KSC #12", "action #3", "run #4").
-_HASH = re.compile(r"(?<![\w#])(?<!KSC )(?<!action )(?<!Action )(?<!run )(?<!Run )(?<!sweep )#(\d+)\b")
+# Only "incident #12" becomes INC-12 (12/06). A bare "#1963" is left alone: it is often KSC's own number
+# (an error code in an event text), and event keys may use plain numbers later.
+_HASH = re.compile(r"\bincidents?\s+#(\d+)\b", re.IGNORECASE)
 _INC = re.compile(r"\bINC-(\d+)\b")
 # "event 2638", "events 2638 and 2640", "events 2638, 2639, 2640", "events 2638 to 2650"
 _EVENTS = re.compile(r"\bevents?\s+(\d+(?:\s*(?:,|and|or|to|-|–)\s*\d+)*)", re.IGNORECASE)
@@ -21,7 +22,7 @@ _TOOL_EVENT_LISTS = re.compile(r'"(?:ids|event_ids)":\s*\[([\d,\s]*)\]|\bevents\
 
 
 def normalise(answer: str) -> str:
-    """Incident numbers written the old way (#12) become INC-12, so they look like the app and can be linked."""
+    """"incident #12" becomes INC-12, so it looks like the app and can be linked. Bare "#12" stays as written."""
     return _HASH.sub(r"INC-\1", answer)
 
 

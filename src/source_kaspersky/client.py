@@ -2,13 +2,20 @@
 
 Same calls as scripts/ksc_probe.py, which were tested in the lab:
 - devices: HostGroup.FindHosts + ChunkAccessor
-- events:  SrvView "EventsSrvViewName", filter "(event_db_id > N)", sorted by event_db_id
+- events:  SrvView "EventsSrvViewName", filter "(event_db_id > N)", sorted by event_db_id; with a start date
+           (Settings -> Collection, 12/06) also "(rise_time > T"..."), KSC's documented UTC time syntax.
+           Not lab-tested yet: if KSC refuses it, the date is dropped from the filter (logged once) and the
+           collector skips the older events itself.
 Records are returned as plain dicts (KSC attribute -> JSON-safe value) for parse.py.
 """
 
+import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from source_kaspersky.parse import json_safe
+
+log = logging.getLogger("soc_lens.client")
 
 HOST_ATTRIBUTES = [
     "KLHST_WKS_HOSTNAME", "KLHST_INSTANCEID", "KLHST_WKS_DN", "KLHST_WKS_WINHOSTNAME",
@@ -42,8 +49,9 @@ class EventSource(Protocol):
 
     def highest_event_id(self) -> int | None: ...
 
-    def read_events_after(self, after_id: int | None, limit: int) -> list[dict[str, Any]]:
-        """Events with event_db_id > after_id (all if None), oldest first, at most `limit`."""
+    def read_events_after(self, after_id: int | None, limit: int, since: datetime | None = None) -> list[dict[str, Any]]:
+        """Events with event_db_id > after_id (all if None), oldest first, at most `limit`; with `since`, only
+        those that happened at or after it."""
         ...
 
 
@@ -57,6 +65,7 @@ class KscClient:
     def __init__(self, url: str, cert_path: str, username: str | None = None, password: str | None = None):
         from KlAkOAPI.AdmServer import KlAkAdmServer
 
+        self._time_filter = True  # False once KSC refuses the start-date filter
         if username:
             self.server = KlAkAdmServer.Create(url, username, password or "", verify=cert_path)
         else:
@@ -104,6 +113,17 @@ class KscClient:
         newest = self._events("", ascending=False, limit=1)
         return int(newest[0]["event_db_id"]) if newest else None
 
-    def read_events_after(self, after_id: int | None, limit: int) -> list[dict[str, Any]]:
-        flt = "" if after_id is None else f"(event_db_id > {int(after_id)})"
-        return self._events(flt, ascending=True, limit=limit)
+    def read_events_after(self, after_id: int | None, limit: int, since: datetime | None = None) -> list[dict[str, Any]]:
+        by_id = None if after_id is None else f"(event_db_id > {int(after_id)})"
+        if since is not None and self._time_filter:
+            # KSC has no ">=": one second earlier and ">" (UTC, absolute format T"YYYY-MM-DD hh:mm:ss")
+            t = (since.astimezone(timezone.utc) - timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
+            by_time = f'(rise_time > T"{t}")'
+            flt = by_time if by_id is None else f"(&{by_id}{by_time})"
+            try:
+                return self._events(flt, ascending=True, limit=limit)
+            except Exception as exc:  # the date filter isn't accepted: the collector skips older events itself
+                self._time_filter = False
+                log.warning("KSC refused the start-date filter (%s); reading by number only and skipping older "
+                            "events in soc-lens", exc)
+        return self._events(by_id or "", ascending=True, limit=limit)

@@ -62,6 +62,24 @@ def test_templates_prefix_and_what_the_agent_sees(site):
     assert viewer.put("/api/actions/templates/102", json={"agent_can_suggest": True}).status_code == 403
 
 
+def test_collection_start_date(site):
+    """Settings -> Collection (12/06): today or later only, cleared with null, logged."""
+    from datetime import datetime, timedelta, timezone
+
+    app, admin, ids = site
+    assert admin.get("/api/settings").json()["collection"]["value"] == {"events_from": None}
+    riyadh_today = (datetime.now(timezone.utc) + timedelta(hours=3)).date()
+    tomorrow = f"{riyadh_today + timedelta(days=1)}T00:00:00+03:00"
+    r = admin.put("/api/settings/collection", json={"events_from": tomorrow})
+    assert r.status_code == 200 and r.json()["collection"]["value"]["events_from"] == tomorrow
+    assert admin.put("/api/settings/collection", json={"events_from": f"{riyadh_today}T00:00:00+03:00"}).status_code == 200
+    past = admin.put("/api/settings/collection", json={"events_from": f"{riyadh_today - timedelta(days=1)}T00:00:00+03:00"})
+    assert past.status_code == 400 and "today or a later date" in past.json()["detail"]
+    assert admin.put("/api/settings/collection", json={"events_from": f"{riyadh_today}T00:00:00"}).status_code == 400  # needs a time zone
+    assert admin.put("/api/settings/collection", json={"events_from": None}).json()["collection"]["value"] == {"events_from": None}
+    assert "collection" in [x["key"] for x in admin.get("/api/changelog?kind=settings").json()["items"]]
+
+
 def test_settings_are_checked_before_saving(site, db_url):
     app, admin, ids = site
     s = admin.get("/api/settings").json()

@@ -734,6 +734,24 @@ a.mini-item:hover { color: var(--accent-text); }
 .device-pick label.on { border-color: var(--accent-line); background: var(--accent-bg); }
 .device-pick input { accent-color: var(--accent); }
 
+/* ---------- Settings -> Collection (12/06) ---------- */
+.coll-hero { display: flex; align-items: center; gap: 18px; padding: 24px 24px 6px; }
+.coll-icon { width: 56px; height: 56px; flex: none; border-radius: 17px; display: grid; place-items: center; color: #fff; background: var(--grad);
+  box-shadow: 0 12px 28px -10px color-mix(in srgb, var(--accent-strong) 75%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.coll-date { font-size: 23px; font-weight: 650; letter-spacing: -0.6px; line-height: 1.25; }
+.coll-line { display: grid; grid-template-columns: 1fr 18px 1.5fr; align-items: center; row-gap: 8px; margin: 22px 24px 4px; }
+.coll-line .past { height: 8px; border-radius: 999px 0 0 999px; border: 1px solid var(--line2); border-right: 0;
+  background: repeating-linear-gradient(135deg, var(--wash) 0 6px, transparent 6px 12px); }
+.coll-line .future { height: 8px; border-radius: 0 999px 999px 0; background: var(--grad); box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 45%, transparent);
+  animation: coll-grow 0.9s var(--ease) both; transform-origin: left; }
+.coll-line .mark { width: 18px; height: 18px; border-radius: 50%; background: var(--raise); border: 3px solid var(--accent); box-shadow: 0 0 0 6px var(--accent-bg); z-index: 1; }
+.coll-line .lbl { font-size: 12px; color: var(--faint); }
+.coll-line .lbl.mid { justify-self: center; color: var(--text); font-weight: 600; white-space: nowrap; }
+.coll-line .lbl.end { text-align: right; color: var(--accent-text); font-weight: 500; }
+@keyframes coll-grow { from { transform: scaleX(0); } }
+.coll-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 18px; padding: 16px 24px; border-top: 1px solid var(--line); }
+.coll-hint { padding: 0 24px 20px; }
+
 /* ---------- change log ---------- */
 .chg-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .chg { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 25px; padding: 0 9px; border-radius: 8px; font-size: 12px;

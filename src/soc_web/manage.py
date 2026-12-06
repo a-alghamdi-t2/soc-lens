@@ -10,6 +10,7 @@ Every change here is written to `settings_changes`, which the Change log page sh
 
 from typing import Any
 
+from datetime import datetime, timezone
 import psycopg
 from psycopg.rows import dict_row
 from pydantic import ValidationError
@@ -17,6 +18,7 @@ from pydantic import ValidationError
 from soc_core.agent_settings import AgentSettings, load_agent_settings, save_agent_settings
 from soc_core.app_settings import set_setting
 from source_kaspersky import actions as A
+from source_kaspersky.collector import CollectionSettings, load_collection_settings, save_collection_settings, start_of_today
 from source_kaspersky.health import BY_ID, CHECKS, HealthSettings, default_settings
 from source_kaspersky.health import load_settings as load_health, save_settings as save_health
 from source_kaspersky.parse import SOURCE
@@ -150,6 +152,7 @@ def settings_all(conn) -> dict[str, Any]:
                     "schema": A.ActionSettings.model_json_schema()["properties"]},
         "notifications": {"value": N.load_notify_settings(conn).model_dump(mode="json"),
                           "recipients": {"incident": N.recipients(conn, "incident"), "weekly": N.recipients(conn, "weekly")}},
+        "collection": {"value": load_collection_settings(conn).model_dump(mode="json")},
     }
 
 
@@ -169,6 +172,11 @@ def save(conn, key: str, value: dict[str, Any], by: str, now=None) -> dict[str, 
             N.save_notify_settings(conn, {k: v for k, v in value.items() if k != "incidents_since"}, by, now)
         elif key == "actions":
             set_setting(conn, "actions", A.ActionSettings.model_validate(value).model_dump(), by)
+        elif key == "collection":
+            settings = CollectionSettings.model_validate(value)
+            if settings.events_from is not None and settings.events_from < start_of_today(now or datetime.now(timezone.utc)):
+                raise UserError("Pick today or a later date: soc-lens doesn't go back for older events.")
+            save_collection_settings(conn, settings, by)
         else:
             raise UserError("Unknown settings.")
     except ValidationError as exc:
@@ -202,6 +210,7 @@ def changelog(conn: psycopg.Connection, kind: str = "all", before_id: int | None
     more = len(rows) > limit
     defaults = {"health_checks": lambda: default_settings().model_dump(), "agent": lambda: AgentSettings().model_dump(),
                 "actions": lambda: A.ActionSettings().model_dump(),
+                "collection": lambda: CollectionSettings().model_dump(mode="json"),
                 "action_prefix": lambda: A.PrefixSetting().model_dump(),
                 "notifications": lambda: N.NotifySettings().model_dump(mode="json")}
     names = dict(conn.execute("SELECT email, name FROM users").fetchall())

@@ -270,6 +270,64 @@ function AgentTemplates() {
   );
 }
 
+// Collection (12/06): the day events are collected from. Days are Riyadh days (UTC+3, no daylight saving).
+// Only today or later can be picked: soc-lens never goes back for older events.
+const DAY = 864e5;
+const riyadhDay = (ms) => new Date(ms + 3 * 3600e3).toISOString().slice(0, 10);
+const toDay = (iso) => (iso ? riyadhDay(new Date(iso).getTime()) : '');
+const fromDay = (d) => (d ? `${d}T00:00:00+03:00` : null);
+const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+const dayText = (d, opts) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts });
+
+export function CollectionSettings() {
+  const { data, error } = useData('/settings');
+  const e = useEditor(data, 'collection');
+  if (error) return <div className="notice error">{error}</div>;
+  if (!e.draft) return <Loader text="Loading settings" />;
+  const today = riyadhDay(Date.now());
+  const day = toDay(e.draft.events_from);
+  const set = (d) => e.setDraft({ events_from: fromDay(d) });
+  const wait = day && day > today ? Math.round((Date.parse(day) - Date.parse(today)) / DAY) : 0;
+  const picks = [['Today', today], ['Tomorrow', addDays(today, 1)], ['In a week', addDays(today, 7)]];
+  return (
+    <>
+      <section className="card coll">
+        <div className="coll-hero">
+          <span className="coll-icon"><Icon name="calendar" size={24} /></span>
+          <div className="col grow" style={{ gap: 4 }}>
+            <span className="small muted">Collecting events from</span>
+            <span className="coll-date">{day ? dayText(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'The day soc-lens first runs'}</span>
+            <span className="row wrap" style={{ gap: 8, marginTop: 2 }}>
+              {!day && <span className="badge accent"><span className="dot" />Default</span>}
+              {day && !wait && <span className="badge ok"><span className="dot" />Collecting</span>}
+              {wait > 0 && <span className="badge warn"><span className="dot" />Starts in {wait} day{wait > 1 ? 's' : ''}: nothing is saved until then</span>}
+            </span>
+          </div>
+        </div>
+
+        <div className="coll-line" aria-hidden="true">
+          <span className="past" /><i className="mark" /><span className="future" />
+          <span className="lbl">Ignored</span>
+          <span className="lbl mid">{day ? dayText(day, { day: 'numeric', month: 'short' }) : 'First run'}</span>
+          <span className="lbl end">Collected</span>
+        </div>
+
+        <div className="coll-pick">
+          <div className="seg" role="group" aria-label="Quick picks">
+            {picks.map(([label, d]) => <button key={label} type="button" className={day === d ? 'on' : ''} onClick={() => set(d)}>{label}</button>)}
+          </div>
+          <label className="sr-only" htmlFor="events-from">Collect events from</label>
+          <input id="events-from" type="date" className="input" style={{ width: 180 }} min={today} value={day}
+            onChange={(ev) => set(ev.target.value && ev.target.value < today ? today : ev.target.value)} />
+          {day && <button type="button" className="btn sm quiet" onClick={() => set('')}><Icon name="refresh" size={13} />Default</button>}
+        </div>
+        <p className="hint coll-hint">Only today or a later day: soc-lens never goes back for older events. Events already saved stay. Default: a new installation collects from the day it first runs; a running one carries on where it is.</p>
+      </section>
+      <SaveBar dirty={e.dirty} busy={e.busy} msg={e.msg} onSave={() => e.save()} onUndo={e.undo} />
+    </>
+  );
+}
+
 export function ActionSettings() {
   const { data, error } = useData('/settings');
   const e = useEditor(data, 'actions');

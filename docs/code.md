@@ -45,7 +45,7 @@ Scripts: `migrate.py` (create or update the tables), `settings.py` (show or chan
 | `client.py` | `KscClient`: the real KSC Open API. `read_devices`, `highest_event_id`, `read_events_after(n)` |
 | `fake.py` | `FakeKsc`: same three calls, from saved lab files (for tests and trying things without KSC) |
 | `store.py` | Database side: `save_devices`, `load_devices`, `load_checkpoint`, `save_events_page` (a page of events + the bookmark in one transaction; never twice). `_check_skipped` warns when a re-read event differs. `reparse_events` re-parses stored `raw` |
-| `collector.py` | `collect_once`: one cycle: devices (if due), then events after the bookmark, in pages of 500, re-reading 50 below the bookmark as a safety margin. Returns a `Summary` |
+| `collector.py` | `collect_once`: one cycle: devices (if due), then events after the bookmark, in pages of 500, re-reading 50 below the bookmark as a safety margin; skips events older than the start date (`CollectionSettings`, Settings → Collection). Returns a `Summary` |
 | `collect.py` | The loop and its command line. `run_cycle` (collect, then group, one database wake-up). `loop` (every N seconds; touches the database only when there's something new; calls the agent and actions steps). `AgentTimer` (when the agent should run). `make_source`, `make_model` |
 
 Script: `reprocess.py` (`--rejudge`: recompute incident titles and Kaspersky severity; `--yes`: lab only, re-parse everything and rebuild incidents).

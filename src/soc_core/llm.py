@@ -4,7 +4,7 @@
 tests (it returns answers written in advance and records every request).
 
 Groq facts this relies on (checked 11/29, console.groq.com/docs):
-- POST https://api.groq.com/openai/v1/chat/completions, header "Authorization: Bearer <key>".
+- POST to GROQ_URL (below, the KSA region since 12/06), header "Authorization: Bearer <key>".
 - openai/gpt-oss-120b: tool use, 131,072-token context, up to 65,536 output tokens, `reasoning_effort`
   low | medium | high, `include_reasoning` (false = no reasoning text in the answer).
 - `max_completion_tokens`: Groq's reasoning page gives a default of 1024 and says it may be too low for
@@ -26,7 +26,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+# Groq's KSA region (me-central-1), so the data stays in the Kingdom (Decided 12/06). Same key as the global address.
+GROQ_URL = "https://api.me-central-1.groqcloud.com/openai/v1/chat/completions"
 
 
 def ssl_context() -> ssl.SSLContext:

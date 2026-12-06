@@ -76,16 +76,17 @@ def setup_logging() -> None:
 
 
 def report(s: Summary, g: GroupingSummary) -> None:
-    log.info("devices refreshed: %s, events read: %s, new saved: %s, bookmark: %s; "
+    log.info("devices refreshed: %s, events read: %s, new saved: %s%s, bookmark: %s; "
              "grouping: %s events checked, %s incidents opened, %s updated, %s notifications opened",
-             s.devices, s.events_read, s.events_saved, s.last_event_id,
+             s.devices, s.events_read, s.events_saved,
+             f" (skipped {s.events_skipped} older than the start date)" if s.events_skipped else "", s.last_event_id,
              g.events_checked, len(g.incidents_opened), len(g.incidents_updated), len(g.notifications_opened))
 
 
 def run_cycle(source, db_url: str, instance: str, refresh_devices: bool) -> tuple[Summary, GroupingSummary]:
     """Collect, then group what was saved (same connection, so Neon wakes once)."""
     with connect(db_url) as conn:
-        s = collect_once(source, conn, instance, refresh_devices=refresh_devices)
+        s = collect_once(source, conn, instance, refresh_devices=refresh_devices, start_today_if_new=True)
         g = group_new_events(conn, KasperskyRules(), SOURCE, instance)
     return s, g
 

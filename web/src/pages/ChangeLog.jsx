@@ -8,7 +8,7 @@ import Loader from '../components/Loader.jsx';
 import { DAY, dayLabel } from '../components/Lists.jsx';
 
 const KINDS = [['all', 'All'], ['settings', 'Settings'], ['users', 'Users'], ['incidents', 'Incidents'], ['actions', 'Actions'], ['notifications', 'Notifications'], ['devices', 'Devices']];
-const SETTING_NAMES = { health_checks: 'Health checks', agent: 'Agent settings', actions: 'Action settings', action_prefix: 'Template prefix', notifications: 'Email settings' };
+const SETTING_NAMES = { health_checks: 'Health checks', agent: 'Agent settings', actions: 'Action settings', action_prefix: 'Template prefix', collection: 'Collection', notifications: 'Email settings' };
 
 function describe(key, user, item = {}) {
   if (key.startsWith('user:')) return { icon: 'user', title: key.slice(5) };

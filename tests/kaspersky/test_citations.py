@@ -4,8 +4,9 @@ from source_kaspersky.citations import cited, normalise, seen, unchecked
 
 
 def test_old_style_incident_numbers_become_keys():
-    assert normalise("See #12 and #3, not KSC #4567, action #2 or run #5.") == \
-        "See INC-12 and INC-3, not KSC #4567, action #2 or run #5."
+    assert normalise("See incident #12 and Incidents #3.") == "See INC-12 and INC-3."
+    # a bare number is left alone: here it is KSC's error code, not an incident (seen 12/06)
+    assert normalise("Database error #1963, KSC #4567, action #2.") == "Database error #1963, KSC #4567, action #2."
 
 
 def test_what_an_answer_names():

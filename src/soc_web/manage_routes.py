@@ -101,7 +101,7 @@ def get_template_settings(request: Request, _: User = Depends(need_ability("chan
 
 
 @router.put("/settings/{key}")
-def put_settings(key: Literal["health", "agent", "actions", "notifications"], value: dict[str, Any],
+def put_settings(key: Literal["health", "agent", "actions", "notifications", "collection"], value: dict[str, Any],
                  user: User = Depends(need_ability("change_settings")), conn: psycopg.Connection = Depends(db)):
     return manage.save(conn, key, value, user.email, utc_now())
 

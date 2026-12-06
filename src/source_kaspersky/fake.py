@@ -5,6 +5,7 @@ so the collector can be run and tested without KSC.
 """
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,11 @@ class FakeKsc:
     def highest_event_id(self) -> int | None:
         return self.events[-1]["event_db_id"] if self.events else None
 
-    def read_events_after(self, after_id: int | None, limit: int) -> list[dict[str, Any]]:
+    def read_events_after(self, after_id: int | None, limit: int, since: datetime | None = None) -> list[dict[str, Any]]:
+        from source_kaspersky.parse import to_utc
+
         start = -1 if after_id is None else after_id
-        return [dict(e) for e in self.events if e["event_db_id"] > start][:limit]
+        found = [e for e in self.events if e["event_db_id"] > start]
+        if since is not None:
+            found = [e for e in found if (to_utc(e.get("rise_time")) or since) >= since]
+        return [dict(e) for e in found][:limit]

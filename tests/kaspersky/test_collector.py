@@ -104,3 +104,71 @@ def test_cycle_without_device_refresh_uses_stored_devices(conn):
     s = collect_once(FakeKsc(), conn, "lab", now=NOW, refresh_devices=False)
     assert s.devices == 0 and s.events_saved == 367
     assert conn.execute("SELECT subject_match FROM events WHERE source_event_id = 81").fetchone() == ("matched",)
+
+
+# ---------- start date (Settings -> Collection, 12/06) ----------
+
+def test_start_date_skips_older_events(conn):
+    """Only events that happened on or after the date are saved; the bookmark still moves to KSC's newest."""
+    from source_kaspersky.collector import CollectionSettings, save_collection_settings
+
+    since = datetime(2026, 11, 26, 0, 0, tzinfo=timezone.utc)  # the second fixture file is all on 26 Nov
+    save_collection_settings(conn, CollectionSettings(events_from=since), "admin@example.com")
+    s = collect_once(FakeKsc(), conn, "lab", page_size=100, now=NOW)
+    assert (s.events_saved, s.last_event_id, s.warnings) == (42, 473, [])
+    assert conn.execute("SELECT min(occurred_at) FROM events").fetchone()[0] >= since
+    assert load_checkpoint(conn, "lab").last_event_id == 473
+
+
+def test_start_date_set_after_collecting_keeps_saved_events_and_warns_nothing(conn):
+    """Events already saved stay; a date later than everything saved makes KSC skip numbers on purpose."""
+    from source_kaspersky.collector import CollectionSettings, save_collection_settings
+
+    collect_once(FakeKsc(files=("lab_events.json",)), conn, "lab", now=NOW)  # up to event 359 (25 Nov)
+    save_collection_settings(conn, CollectionSettings(events_from=datetime(2026, 11, 26, 11, 0, tzinfo=timezone.utc)), "a")
+    s = collect_once(FakeKsc(), conn, "lab", now=NOW)
+    assert s.warnings == []  # numbers 360-431 don't exist and 432-... are before 11:00: no "missing events" warning
+    assert count(conn, "events") == 325 + s.events_saved and s.events_saved < 42
+    assert conn.execute("SELECT min(occurred_at) FROM events WHERE source_event_id > 359").fetchone()[0] >= \
+        datetime(2026, 11, 26, 11, 0, tzinfo=timezone.utc)
+
+
+def test_the_ksc_filter_asks_for_events_after_the_date():
+    """The filter text sent to KSC; and if KSC refuses it, reading goes on by number only."""
+    from source_kaspersky.client import KscClient
+
+    client = KscClient.__new__(KscClient)  # no connection: _events is replaced below
+    client._time_filter = True
+    asked = []
+
+    def events(flt, ascending, limit):
+        asked.append(flt)
+        if "rise_time" in flt and len(asked) > 1:
+            raise RuntimeError("KSC: bad filter")
+        return []
+
+    client._events = events
+    since = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+    client.read_events_after(100, 500, since)
+    assert asked[0] == '(&(event_db_id > 100)(rise_time > T"2026-11-30 23:59:59"))'
+    client.read_events_after(None, 500, since)  # refused this time: falls back to no filter, and remembers
+    assert asked[1:] == ['(rise_time > T"2026-11-30 23:59:59")', ""]
+    client.read_events_after(5, 500, since)
+    assert asked[-1] == "(event_db_id > 5)" and client._time_filter is False
+
+
+def test_a_new_installation_starts_from_today():
+    """No start date and no bookmark: the loop (start_today_if_new) collects from today 00:00 Riyadh, not all history."""
+    from source_kaspersky.collector import start_of_today
+
+    assert start_of_today(datetime(2026, 11, 26, 7, 0, tzinfo=timezone.utc)).isoformat() == "2026-11-26T00:00:00+03:00"
+    assert start_of_today(datetime(2026, 11, 25, 22, 0, tzinfo=timezone.utc)).isoformat() == "2026-11-26T00:00:00+03:00"
+
+
+def test_new_installation_collects_only_today(conn):
+    s = collect_once(FakeKsc(), conn, "lab", page_size=100, now=NOW, start_today_if_new=True)
+    # NOW is 26 Nov 10:00 Riyadh: only the 26 Nov events (second file) are saved, the bookmark is KSC's newest
+    assert (s.events_saved, s.last_event_id) == (42, 473)
+    # with a bookmark, an empty date means "carry on": nothing is skipped
+    again = collect_once(FakeKsc(), conn, "lab", now=NOW, start_today_if_new=True)
+    assert again.events_skipped == 0
