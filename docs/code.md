@@ -145,6 +145,7 @@ Pages refresh every 60 seconds, only while the browser tab is visible.
 
 | File | What it does |
 |---|---|
+| `source_kaspersky/ksc_status.py` | KSC's own verdict on a device (12/10): `status` (OK / Critical / Warning from KLHST_WKS_STATUS_ID) and `reasons` (the KLHST_WKS_STATUS_MASK bits in plain words, from the KSC 14 Open API docs) |
 | `soc_web/database.py` | The Database page (12/10): `tables`, `table` (columns + newest 50 rows), `run_query` (one statement that returns rows, wrapped in `SELECT * FROM (…) LIMIT 51 OFFSET …`, sent prepared so a second statement can't run, on its own connection in a READ ONLY transaction, 10 s timeout, 50 rows a page with a total if counting is quick, up to 10,000 for a CSV, always rolled back; the first page is logged as `database:query`) |
 | `web/src/components/Pager.jsx` | Previous / Next under a list, "51–100 of 863" (12/10) |
 | `web/src/components/Confirm.jsx` | The "are you sure?" pop-up, drawn on the page body (12/10) |

@@ -16,7 +16,8 @@ const PARAM_TEXT = {
   approved_versions: ['Approved Kaspersky versions', ''],
 };
 const CHECK_TEXT = {
-  antivirus_installed: 'Kaspersky protection is installed on the device.',
+  antivirus_installed: 'The Kaspersky app (with real-time protection) is installed on the device.',
+  agent_installed: 'Network Agent, which lets KSC talk to the device, is installed.',
   protection_running: 'Real-time protection is on and running.',
   databases_up_to_date: 'Antivirus databases are fresh.',
   recent_full_scan: 'A full scan finished recently.',

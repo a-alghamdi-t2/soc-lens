@@ -73,7 +73,7 @@ def test_incidents_list_and_one_in_full(env):
 def test_sweeps_and_health_summary(env):
     assert "Sweeps: 0 found" in call(env, "list_sweeps")
     summary = call(env, "get_health_summary")
-    assert "Devices: 2" in summary and "Antivirus installed: 1 failing (KSC-SRV)" in summary
+    assert "Devices: 2" in summary and "Kaspersky app installed: 1 failing (KSC-SRV)" in summary
     assert "Open incidents: 6 | not reviewed by the agent: 6" in summary
 
 

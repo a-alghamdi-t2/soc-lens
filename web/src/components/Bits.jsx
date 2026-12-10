@@ -59,6 +59,29 @@ export function HealthBar({ score, critical }) {
   return <div className="bar"><div style={{ width: `${Math.max(2, Math.min(100, score))}%`, background: scoreColor(score, critical) }} /></div>;
 }
 
+// Any percentage as a ring that fills up when it appears (12/10): the Devices page's rings.
+export function Ring({ value, color, size = 96, label }) {
+  const r = 52; const len = 2 * Math.PI * r;
+  const v = value == null ? 0 : Math.max(0, Math.min(100, value));
+  return (
+    <div className="ring-wrap" style={{ width: size, height: size, '--c': color, margin: 0 }}>
+      <svg viewBox="0 0 120 120" width={size} height={size} role="img" aria-label={`${label || ''} ${Math.round(v)}%`}>
+        <circle cx="60" cy="60" r={r} className="ring-track" />
+        <circle cx="60" cy="60" r={r} className="ring-value" strokeDasharray={len} style={{ '--off': len * (1 - v / 100), '--len': len }} />
+      </svg>
+      <span className="ring-num" style={{ fontSize: Math.round(size * 0.26) }}>{value == null ? '–' : Math.round(v)}<small style={{ fontSize: Math.round(size * 0.12) }}>%</small></span>
+    </div>
+  );
+}
+
+// KSC's own verdict on a device (12/10): OK, Warning or Critical, with KSC's reasons on hover.
+export const KSC_STATUS = { ok: ['OK', 'var(--ok)'], warning: ['Warning', 'var(--warn)'], critical: ['Critical', 'var(--crit)'] };
+export function KscStatus({ value, reasons = [] }) {
+  if (!value) return <span className="faint">–</span>;
+  const [label, color] = KSC_STATUS[value];
+  return <span className="sev" style={{ '--c': color }} title={reasons.length ? reasons.join('\n') : label}><i />{label}</span>;
+}
+
 // A health score as a ring that fills up when the page opens (12/05).
 export function HealthRing({ score, critical, size = 132 }) {
   const r = 52; const len = 2 * Math.PI * r;

@@ -86,7 +86,7 @@ def test_settings_are_checked_before_saving(site, db_url):
     app, admin, ids = site
     s = admin.get("/api/settings").json()
     health = s["health"]["value"]
-    assert len(health["checks"]) == 10 and s["agent"]["value"]["batch_size"] == 50
+    assert len(health["checks"]) == 11 and s["agent"]["value"]["batch_size"] == 50
     assert s["agent"]["schema"]["batch_size"]["maximum"] == 500
 
     bad = {"checks": {**health["checks"], "recent_full_scan": {**health["checks"]["recent_full_scan"], "weight": 50}}}

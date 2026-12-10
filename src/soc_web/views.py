@@ -15,7 +15,8 @@ from psycopg.rows import dict_row
 
 from soc_core.agent_settings import load_agent_settings
 from soc_core.memory import FactError, analyst_update, change_fact, decide_proposal, retire_fact, waiting_proposals
-from source_kaspersky.health import BY_ID, evaluate, load_settings as load_health_settings
+from source_kaspersky import ksc_status
+from source_kaspersky.health import BY_ID, CHECKS, evaluate, load_settings as load_health_settings
 from source_kaspersky.parse import SOURCE
 from source_kaspersky.store import load_devices
 
@@ -70,7 +71,8 @@ def _device_summary(d, h, now, contact_days, open_counts: dict[str, int]) -> dic
     return {
         "device_id": d.device_id, "name": d.device_name or d.device_id, "group": d.group_name,
         "score": h.score, "critical": h.critical,
-        "failed": [r.label for r in h.failed],
+        "failed": [r.label for r in h.failed], "failed_ids": [r.id for r in h.failed],
+        "ksc_status": ksc_status.status(d.status_id), "ksc_reasons": ksc_status.reasons(d.status_mask),
         "os": d.os_name, "protection_version": d.protection_version, "agent_version": d.agent_version,
         "ip": str(d.ip) if d.ip else None,
         "last_agent_contact": _iso(d.last_agent_contact), "not_reporting": _not_reporting(d, now, contact_days),
@@ -88,12 +90,27 @@ def _open_by_device(conn, instance: str) -> dict[str, int]:
 
 
 def devices_list(conn, instance: str, now: datetime) -> dict[str, Any]:
+    """Every device, with the numbers for the rings at the top of the Devices page (batch 3): the average health,
+    KSC's own statuses, and how many devices pass each check that is on."""
     settings, pairs, contact_days = _healths(conn, instance, now)
     open_counts = _open_by_device(conn, instance)
     items = [_device_summary(d, h, now, contact_days, open_counts) for d, h in pairs]
     items.sort(key=lambda x: (not x["critical"], x["score"], x["name"].lower()))
     groups = sorted({x["group"] for x in items if x["group"]})
-    return {"items": items, "groups": groups, "contact_days": contact_days}
+    n = len(items)
+    ksc = {k: sum(1 for x in items if x["ksc_status"] == k) for k in ("ok", "warning", "critical")}
+    ksc["unknown"] = n - sum(ksc.values())
+    checks = []
+    for c in CHECKS:
+        s = settings.checks.get(c.id)
+        if not s or not s.enabled:
+            continue
+        failing = sum(1 for x in items if c.id in x["failed_ids"])
+        checks.append({"id": c.id, "label": c.label, "critical": s.critical, "failing": failing, "passing": n - failing,
+                       "percent": round(100 * (n - failing) / n, 1) if n else None})
+    summary = {"devices": n, "average_health": round(sum(x["score"] for x in items) / n, 1) if n else None,
+               "ksc": ksc, "checks": checks}
+    return {"items": items, "groups": groups, "contact_days": contact_days, "summary": summary}
 
 
 def device_detail(conn, instance: str, device_id: str, now: datetime) -> dict[str, Any]:

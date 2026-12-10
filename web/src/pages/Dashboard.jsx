@@ -281,7 +281,7 @@ export default function Dashboard() {
           foot={dv.not_reporting ? <span style={{ color: 'var(--warn)' }}>{plural(dv.not_reporting, 'device')} not reporting to KSC</span> : <span>All devices reporting to KSC</span>}>
           <span className="num" style={{ color: dv.critical ? 'var(--crit)' : undefined }}>{dv.critical}<small> of {dv.total}</small></span>
         </Kpi>
-        <Kpi label="Fleet health" color={health != null ? scoreColor(health) : undefined} to={link('devices', '/devices')}
+        <Kpi label="Average health" color={health != null ? scoreColor(health) : undefined} to={link('devices', '/devices')}
           foot={<div className="col gap8" style={{ width: '100%' }}>{health != null && <HealthBar score={health} />}<span>Average of {plural(dv.total, 'device')}</span></div>}>
           <span className="num" style={{ color: health != null ? scoreColor(health) : undefined }}>{health ?? '–'}{health != null && <small>%</small>}</span>
         </Kpi>

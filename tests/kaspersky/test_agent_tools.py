@@ -64,7 +64,7 @@ def test_get_event_raw(env):
 def test_get_device_lists_every_check(env):
     text = call(env, "get_device", device="KSC-SRV")
     assert "Health: 50% CRITICAL" in text
-    assert "FAIL  Antivirus installed (12.5%, critical): No antivirus installed" in text
+    assert "FAIL  Kaspersky app installed (12.5%, critical): Kaspersky app not installed" in text
     assert "pass  In a managed group (12.5%): In group Managed devices" in text
 
 

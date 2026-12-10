@@ -6,7 +6,8 @@ Each check has, on the settings page (stored as the `health_checks` setting):
 - weight:   its percentage; the weights of the enabled checks must add up to exactly 100
 - critical: if it fails, the device is Critical whatever its score
 - its own thresholds (e.g. bases_max_age_days)
-Default: 8 checks on, 12.5% each; checks 1 and 2 critical; 9 and 10 off.
+Default: 8 checks on, 12.5% each; checks 1 and 2 critical; the others off. A check added later is
+added to a saved setting as off (weight 0), so saved weights still add up.
 """
 
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from source_kaspersky.schema import Device
 
 SETTING_KEY = "health_checks"
 
+AGENT_INSTALLED_BIT = 4  # status_bits bit 2 (KLHST_WKS_STATUS): Network Agent installed (KSC Open API docs)
 PROTECTION_INSTALLED_BIT = 16  # status_bits bit 4 (KLHST_WKS_STATUS): real-time protection installed
 RUNNING_STATES = {4, 5, 6, 7, 8}  # protection_state (KLHST_WKS_RTP_STATE): Running, in its modes
 
@@ -41,11 +43,21 @@ def _days(td: timedelta) -> str:
 # ---------- the checks ----------
 
 def check_antivirus_installed(d: Device, p: dict, now: datetime) -> Outcome:
+    """The Kaspersky app (with real-time protection) is installed. Network Agent is its own check (12/10)."""
     if d.status_bits is None:
         return Outcome(False, "No status from KSC")
     if d.status_bits & PROTECTION_INSTALLED_BIT:
-        return Outcome(True, "Antivirus installed")
-    return Outcome(False, "No antivirus installed")
+        return Outcome(True, "Kaspersky app installed")
+    return Outcome(False, "Kaspersky app not installed")
+
+
+def check_agent_installed(d: Device, p: dict, now: datetime) -> Outcome:
+    """Network Agent, the program that lets KSC talk to the device, is installed (12/10)."""
+    if d.status_bits is None:
+        return Outcome(False, "No status from KSC")
+    if d.status_bits & AGENT_INSTALLED_BIT:
+        return Outcome(True, "Network Agent installed")
+    return Outcome(False, "Network Agent not installed")
 
 
 def check_protection_running(d: Device, p: dict, now: datetime) -> Outcome:
@@ -134,7 +146,7 @@ class CheckDef:
 
 
 CHECKS: list[CheckDef] = [
-    CheckDef("antivirus_installed", "Antivirus installed", check_antivirus_installed, True, True, {}),
+    CheckDef("antivirus_installed", "Kaspersky app installed", check_antivirus_installed, True, True, {}),
     CheckDef("protection_running", "Real-time protection running", check_protection_running, True, True, {}),
     CheckDef("databases_up_to_date", "Databases up to date", check_databases_up_to_date, True, False,
              {"bases_max_age_days": 3}),
@@ -148,6 +160,8 @@ CHECKS: list[CheckDef] = [
     # Off: how last_visible behaves with a broken agent is not confirmed in the lab yet.
     CheckDef("agent_responding_when_visible", "Agent responding while the device is visible",
              check_agent_responding_when_visible, False, False, {"max_silent_days": 1}),
+    # Off by default (12/10), so saved weights don't change: turn it on in Settings -> Health checks.
+    CheckDef("agent_installed", "Network Agent installed", check_agent_installed, False, False, {}),
     # Off: needs the approved-versions list (settings page).
     CheckDef("version_approved", "Antivirus version approved", check_version_approved, False, False,
              {"approved_versions": []}),
@@ -258,7 +272,12 @@ def load_settings(conn) -> HealthSettings:
     from soc_core.app_settings import get_setting
 
     value = get_setting(conn, SETTING_KEY)
-    return default_settings() if value is None else HealthSettings.model_validate(value)
+    if value is None:
+        return default_settings()
+    checks = dict(value.get("checks") or {})
+    for c in CHECKS:  # a check added after the setting was saved: shown as off until someone turns it on
+        checks.setdefault(c.id, {"enabled": False, "weight": 0, "critical": c.critical, "params": dict(c.params)})
+    return HealthSettings.model_validate({**value, "checks": checks})
 
 
 def save_settings(conn, settings: HealthSettings, changed_by: str) -> None:

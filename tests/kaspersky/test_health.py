@@ -48,7 +48,7 @@ def test_ksc_srv_without_antivirus_is_critical_at_50():
     assert h.score == 50 and h.critical
     assert failed_ids(h) == ["antivirus_installed", "protection_running", "databases_up_to_date", "recent_full_scan"]
     reasons = {r.id: r.reason for r in h.failed}
-    assert reasons["antivirus_installed"] == "No antivirus installed"  # status_bits 13: no 16
+    assert reasons["antivirus_installed"] == "Kaspersky app not installed"  # status_bits 13: no 16
     assert reasons["databases_up_to_date"] == "No antivirus databases"  # missing data = fail = 0
     assert reasons["recent_full_scan"] == "Never fully scanned"
 
@@ -101,3 +101,27 @@ def test_settings_saved_with_history(conn):
     assert not load_settings(conn).checks["no_restart_pending"].enabled
     old, new, by = conn.execute("SELECT old_value, new_value, changed_by FROM settings_changes").fetchone()
     assert old is None and new["checks"]["no_restart_pending"]["enabled"] is False and by == "test"
+
+
+def test_network_agent_is_its_own_check():
+    checks = default_settings().checks
+    assert not checks["agent_installed"].enabled  # off by default, so saved weights stay as they are
+    checks["agent_installed"] = checks["agent_installed"].model_copy(update={"enabled": True})
+    s = equal_weights(checks)
+    srv = devices("after_scan")["KSC-SRV"]  # status_bits 13 = bits 0, 2, 3: agent yes, Kaspersky app no
+    results = {r.id: (r.passed, r.reason) for r in evaluate(srv, s, NOW).results}
+    assert results["agent_installed"] == (True, "Network Agent installed")
+    assert results["antivirus_installed"] == (False, "Kaspersky app not installed")
+    bare = srv.model_copy(update={"status_bits": 1})  # visible, but only found by a network scan
+    results = {r.id: r.reason for r in evaluate(bare, s, NOW).failed}
+    assert results["agent_installed"] == "Network Agent not installed"
+
+
+def test_a_check_added_later_loads_as_off(conn):
+    from soc_core.app_settings import set_setting
+    saved = default_settings().model_dump()
+    del saved["checks"]["agent_installed"]  # a setting saved before the check existed
+    set_setting(conn, "health_checks", saved, "test")
+    loaded = load_settings(conn)
+    assert not loaded.checks["agent_installed"].enabled and loaded.checks["agent_installed"].weight == 0
+    assert list(loaded.checks)[-1] == "version_approved"  # still in the fixed order

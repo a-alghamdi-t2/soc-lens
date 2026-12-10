@@ -753,3 +753,10 @@ Rules so far:
 - **Short incident titles:** Kaspersky ("vendor_critical") incidents are titled `<what happened> on <device> · <one detail>`; the detail is the first of Server address, Object name, Additional, Error, Invalid user name, Name, Application found in KSC's text (`rules._hint`), or "N notices". KSC status: `KSC status Critical on <device>: <reason>`. Migration `0003` rewrote the long titles already saved. In the event list, KSC's "Label: value" lines show as rows (`Lists.Described`).
 - **Incident filters:** event type (the types inside the incidents with the same status, with counts) and device.
 - **Fixes:** the menu numbers reload whenever a list loads; the events chart uses a monotone curve (no dip below zero); the Actions prefix pop-up is drawn on the page body (`components/Confirm.jsx`), so the bar can't clip it; long device names end in "…" inside their column; the Database table header is solid.
+
+## Batch 3 (12/10): the Devices page
+
+- **Rings at the top** (`views.devices_list` → `summary`): the number of devices, the **average health** (our checks; "Fleet health" on the Overview is now "Average health" too), and **KSC OK / Warning / Critical** as a % of devices. Under them, one ring per check that is on in Settings → Health checks: the % of devices passing, and "N failing".
+- **Click a ring** (KSC status or a check) to show only those devices; the list slides in under the rings, weakest health first. Several check rings combine (devices failing all of them), and a KSC ring combines with them. Chips above the list clear them. The list shows 50 per page.
+- **KSC status column** (OK / Warning / Critical) next to our health; KSC's reasons on hover and in the device page ("KSC says"), decoded from KLHST_WKS_STATUS_MASK (`source_kaspersky/ksc_status.py`).
+- **Checks:** "Antivirus installed" is now **"Kaspersky app installed"** (fails with "Kaspersky app not installed"). New check **"Network Agent installed"** (KLHST_WKS_STATUS bit 2), off by default so saved weights still add up; a check added after the setting was saved loads as off (weight 0) until someone turns it on.

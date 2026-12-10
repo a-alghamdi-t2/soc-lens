@@ -18,7 +18,7 @@ def test_dashboard_numbers(db_url, data):
     assert len(d["events_week"]["days"]) == 7 and 20 <= d["events_week"]["total"] <= 30
     assert sum(map(sum, d["heat"]["counts"])) == d["events_week"]["total"]
     assert d["insight"]["id"] == data["sweep"]  # the latest sweep that found something
-    assert [c["label"] for c in d["checks"]][0] == "Antivirus installed"
+    assert [c["label"] for c in d["checks"]][0] == "Kaspersky app installed"
     assert d["recent_incidents"][0]["tab"] == "agent"
 
 
@@ -211,3 +211,25 @@ def test_notifications_page(site):
     other = analyst_for(app, admin, pages=["incidents"], email="other@example.com")
     assert other.get("/api/notifications").status_code == 403
     assert other.get("/api/counts").json()["notifications_new"] is None
+
+
+def test_devices_page_numbers(site):
+    app, admin, ids = site
+    body = admin.get("/api/devices").json()
+    s = body["summary"]
+    assert s["devices"] == len(body["items"]) and s["average_health"] is not None
+    assert sum(s["ksc"].values()) == s["devices"]
+    labels = [c["label"] for c in s["checks"]]
+    assert labels[0] == "Kaspersky app installed" and "Network Agent installed" not in labels  # that one is off by default
+    for c in s["checks"]:
+        assert c["passing"] + c["failing"] == s["devices"]
+        assert c["failing"] == sum(1 for d in body["items"] if c["id"] in d["failed_ids"])
+    for d in body["items"]:
+        assert d["ksc_status"] in ("ok", "warning", "critical", None) and isinstance(d["ksc_reasons"], list)
+
+
+def test_ksc_reasons_from_the_mask():
+    from source_kaspersky import ksc_status
+    assert ksc_status.status(1) == "critical" and ksc_status.status(None) is None
+    assert ksc_status.reasons(0b100100) == ["The Kaspersky app is installed but not running", "The Kaspersky app is not installed"]
+    assert ksc_status.reasons(1 << 25) == ["Reason 25"] and ksc_status.reasons(None) == []

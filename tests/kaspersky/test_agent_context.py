@@ -150,7 +150,7 @@ def test_text_details():
 def test_ksc_srv_header_shows_critical_health(lab):
     events = select_sweep_batch(lab, "lab", KSC_SRV, 0, 5, ["KSC-SRV\\Administrator"])
     text = build_context(lab, "lab", KSC_SRV, events, SETTINGS, NOW).render()
-    assert "Health: 50% CRITICAL (8 checks). Failed: Antivirus installed: No antivirus installed" in text
+    assert "Health: 50% CRITICAL (8 checks). Failed: Kaspersky app installed: Kaspersky app not installed" in text
     assert "Antivirus: none" in text
 
 
