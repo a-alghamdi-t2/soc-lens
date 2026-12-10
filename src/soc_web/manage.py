@@ -188,7 +188,7 @@ def save(conn, key: str, value: dict[str, Any], by: str, now=None) -> dict[str, 
 
 KINDS = {"settings": "key NOT LIKE '%%:%%' AND key <> 'action_prefix'", "users": "key LIKE 'user:%%'", "incidents": "key LIKE 'incident:%%'",
          "actions": "(key LIKE 'action:%%' OR key LIKE 'template:%%' OR key = 'action_prefix')", "devices": "key LIKE 'device:%%'",
-         "notifications": "key LIKE 'notification:%%'"}
+         "notifications": "key LIKE 'notification:%%'", "database": "key LIKE 'database:%%'"}
 
 
 def changelog(conn: psycopg.Connection, kind: str = "all", before_id: int | None = None, q: str = "",

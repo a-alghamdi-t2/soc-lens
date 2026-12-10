@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { actKey, ago, api, incKey, refreshCounts, runKey, when } from '../api.js';
+import { actKey, ago, api, hasAbility, incKey, refreshCounts, runKey, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
@@ -240,7 +240,8 @@ export default function Actions() {
   const { data: tpl, setData: setTpl } = useData('/actions/templates', 60);
   const [creating, setCreating] = useState(params.get('new') === '1');
   const canApprove = user.is_admin || user.abilities.includes('approve_actions');
-  const canEdit = user.is_admin || user.abilities.includes('change_settings');
+  const canEdit = hasAbility(user, 'settings_actions');
+  const canRequest = hasAbility(user, 'request_actions');
   useEffect(() => { if (params.get('new') === '1') setCreating(true); }, [params]);
   useEffect(() => { // a link from a sweep or an incident: show that action
     if (data && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'center' });
@@ -254,10 +255,10 @@ export default function Actions() {
   return (
     <>
       <PageHead title="Actions">
-        {!creating && <button type="button" className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={15} />New request</button>}
+        {!creating && canRequest && <button type="button" className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={15} />New request</button>}
       </PageHead>
       {tpl && <Templates data={tpl} canEdit={canEdit} onSaved={setTpl} />}
-      {creating && tpl && <NewRequest templates={tpl.items} onDone={done} onCancel={() => { setCreating(false); setParams({ group }, { replace: true }); }} />}
+      {creating && canRequest && tpl && <NewRequest templates={tpl.items} onDone={done} onCancel={() => { setCreating(false); setParams({ group }, { replace: true }); }} />}
       <div className="seg" role="group" aria-label="Show" style={{ alignSelf: 'flex-start' }}>
         {GROUPS.map(([k, l]) => (
           <button key={k} type="button" className={group === k ? 'on' : ''} onClick={() => setParams({ group: k }, { replace: true })}>

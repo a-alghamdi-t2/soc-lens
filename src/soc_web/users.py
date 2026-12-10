@@ -14,8 +14,12 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from psycopg.types.json import Jsonb
 
-PAGES = ["dashboard", "incidents", "notifications", "sweeps", "devices", "actions", "changelog"]
-ABILITIES = ["approve_actions", "close_incidents", "incident_emails", "change_settings"]
+PAGES = ["dashboard", "incidents", "notifications", "sweeps", "devices", "actions", "changelog", "database"]
+# Settings: view_settings opens the Settings pages read-only; each settings_* lets you change one section.
+SETTINGS_ABILITIES = {"collection": "settings_collection", "health": "settings_health", "agent": "settings_agent",
+                      "actions": "settings_actions", "notifications": "settings_notifications"}
+ABILITIES = ["view_settings", *SETTINGS_ABILITIES.values(), "device_memory",
+             "request_actions", "approve_actions", "close_incidents", "incident_emails"]
 NEW_USER_PAGES = ["dashboard", "incidents", "notifications"]
 
 MIN_PASSWORD = 12
@@ -52,6 +56,10 @@ class User:
 
     def can(self, ability: str) -> bool:
         return self.is_admin or ability in self.abilities
+
+    def sees_settings(self) -> bool:
+        """View rights, or the right to change any section (which includes seeing it)."""
+        return self.is_admin or any(a == "view_settings" or a in SETTINGS_ABILITIES.values() for a in self.abilities)
 
     def public(self) -> dict:
         """What the browser gets. An admin is shown with every page and ability."""

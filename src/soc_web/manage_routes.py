@@ -9,9 +9,9 @@ from pydantic import BaseModel
 from source_kaspersky.schema import utc_now
 
 from . import mail, manage, notify
-from .app import db, need_ability, need_page
+from .app import db, need_ability, need_page, need_settings_view
 from .data_routes import _instance
-from .users import User
+from .users import SETTINGS_ABILITIES, User
 
 router = APIRouter(prefix="/api")
 
@@ -52,20 +52,22 @@ def get_templates(request: Request, _: User = Depends(need_page("actions")), con
 
 
 @router.put("/actions/templates/prefix")
-def put_prefix(body: PrefixBody, request: Request, user: User = Depends(need_ability("change_settings")),
+def put_prefix(body: PrefixBody, request: Request, user: User = Depends(need_ability("settings_actions")),
                conn: psycopg.Connection = Depends(db)):
     return manage.set_prefix(conn, _instance(request), body.prefix, user.email)
 
 
 @router.put("/actions/templates/{task_id}")
-def put_template(task_id: str, body: TemplateBody, request: Request, user: User = Depends(need_ability("change_settings")),
+def put_template(task_id: str, body: TemplateBody, request: Request, user: User = Depends(need_ability("settings_actions")),
                  conn: psycopg.Connection = Depends(db)):
     return manage.set_template(conn, _instance(request), task_id, body.agent_can_suggest, body.when_to_use, user.email)
 
 
 @router.post("/actions")
-def post_action(body: RequestBody, request: Request, user: User = Depends(need_page("actions")),
+def post_action(body: RequestBody, request: Request, user: User = Depends(need_ability("request_actions")),
                 conn: psycopg.Connection = Depends(db)):
+    if not user.can_open("actions"):
+        raise HTTPException(403, "You do not have access to this page.")
     return manage.request(conn, _instance(request), body.template_id, body.device_ids, body.reason, user.email)
 
 
@@ -89,12 +91,12 @@ def reject_action(action_id: int, body: DecideBody, user: User = Depends(need_ab
 
 
 @router.get("/settings")
-def get_settings(_: User = Depends(need_ability("change_settings")), conn: psycopg.Connection = Depends(db)):
+def get_settings(_: User = Depends(need_settings_view), conn: psycopg.Connection = Depends(db)):
     return manage.settings_all(conn)
 
 
 @router.get("/settings/templates")
-def get_template_settings(request: Request, _: User = Depends(need_ability("change_settings")),
+def get_template_settings(request: Request, _: User = Depends(need_settings_view),
                           conn: psycopg.Connection = Depends(db)):
     """Settings -> Actions: the templates on offer, and whether the agent may suggest each one."""
     return manage.templates_view(conn, _instance(request))
@@ -102,7 +104,9 @@ def get_template_settings(request: Request, _: User = Depends(need_ability("chan
 
 @router.put("/settings/{key}")
 def put_settings(key: Literal["health", "agent", "actions", "notifications", "collection"], value: dict[str, Any],
-                 user: User = Depends(need_ability("change_settings")), conn: psycopg.Connection = Depends(db)):
+                 user: User = Depends(need_settings_view), conn: psycopg.Connection = Depends(db)):
+    if not user.can(SETTINGS_ABILITIES[key]):
+        raise HTTPException(403, "You are not allowed to change this section.")
     return manage.save(conn, key, value, user.email, utc_now())
 
 
@@ -111,12 +115,12 @@ class TestBody(BaseModel):
 
 
 @router.get("/emails")
-def get_emails(_: User = Depends(need_ability("change_settings")), conn: psycopg.Connection = Depends(db)):
+def get_emails(_: User = Depends(need_settings_view), conn: psycopg.Connection = Depends(db)):
     return {"items": notify.recent(conn)}
 
 
 @router.post("/emails/test")
-def test_notification(body: TestBody, request: Request, user: User = Depends(need_ability("change_settings")),
+def test_notification(body: TestBody, request: Request, user: User = Depends(need_ability("settings_notifications")),
                       conn: psycopg.Connection = Depends(db)):
     try:
         notify.test_email(conn, _instance(request), request.app.state.web_settings, body.kind, user.email,

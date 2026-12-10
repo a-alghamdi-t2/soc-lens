@@ -32,7 +32,9 @@ def test_actions_need_the_page_and_approving_needs_the_ability(site):
     app, admin, ids = site
     no_page = analyst_for(app, admin)
     assert no_page.get("/api/actions").status_code == 403
-    requester = analyst_for(app, admin, pages=["actions"], email="requester@example.com")
+    viewer = analyst_for(app, admin, pages=["actions"], email="viewer@example.com")
+    assert viewer.post("/api/actions", json={"template_id": "108", "device_ids": [SRV], "reason": "x"}).status_code == 403
+    requester = analyst_for(app, admin, pages=["actions"], abilities=["request_actions"], email="requester@example.com")
     r = requester.post("/api/actions", json={"template_id": "108", "device_ids": [SRV], "reason": "Check the server"})
     assert r.status_code == 200
     assert requester.post(f"/api/actions/{r.json()['id']}/approve", json={}).status_code == 403
@@ -111,8 +113,16 @@ def test_settings_need_the_ability(site):
     app, admin, ids = site
     analyst = analyst_for(app, admin)
     assert analyst.get("/api/settings").status_code == 403
-    editor = analyst_for(app, admin, abilities=["change_settings"], email="editor@example.com")
-    assert editor.get("/api/settings").status_code == 200
+    viewer = analyst_for(app, admin, abilities=["view_settings"], email="viewer@example.com")
+    current = viewer.get("/api/settings").json()
+    assert viewer.put("/api/settings/agent", json=current["agent"]["value"]).status_code == 403
+    assert viewer.get("/api/settings/templates").status_code == 200
+    assert viewer.put("/api/actions/templates/prefix", json={"prefix": ""}).status_code == 403
+    editor = analyst_for(app, admin, abilities=["settings_agent"], email="editor@example.com")
+    assert editor.get("/api/settings").status_code == 200  # changing a section includes seeing settings
+    assert editor.put("/api/settings/agent", json=current["agent"]["value"]).status_code == 200
+    assert editor.put("/api/settings/health", json=current["health"]["value"]).status_code == 403
+    assert editor.put("/api/actions/templates/prefix", json={"prefix": ""}).status_code == 403
     assert editor.get("/api/users").status_code == 403  # users stay with admins
 
 

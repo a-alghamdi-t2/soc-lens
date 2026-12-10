@@ -334,7 +334,7 @@ People who can sign in. The first admin comes from .env once; everyone else by i
 | password_hash | argon2 hash; the password itself is never stored |
 | is_admin | Can open every page, do everything, and manage users |
 | pages | Pages they may open (dashboard, incidents, sweeps, devices, actions, changelog). New people: dashboard, incidents |
-| abilities | What they may do (approve_actions, close_incidents, incident_emails = "Get emails", change_settings) |
+| abilities | What they may do. Settings: view_settings (see, read-only), settings_collection, settings_health, settings_agent, settings_actions, settings_notifications (change one section each; changing includes seeing). Work: request_actions, approve_actions, close_incidents, device_memory, incident_emails = "Get emails". `change_settings` was split by migration 0002 (12/10): whoever had it got all seven settings abilities, and whoever had the Actions page got request_actions |
 | email_incidents / email_weekly | Their own choice (Account page): incident emails, weekly report. Used only if they are admin or have "Get emails" |
 | disabled | Turned off: cannot sign in, signed out at once |
 | failed_logins / locked_until | Wrong passwords in a row; 5 lock the account for 15 minutes |

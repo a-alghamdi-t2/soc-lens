@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { useState } from 'react';
-import { api } from '../api.js';
+import { SECTION_ABILITY, api, hasAbility } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
@@ -37,33 +37,45 @@ function Mail() {
   );
 }
 
+// A section someone may see but not change: every field and button inside is disabled.
+function Section({ ability, children }) {
+  const { user } = useAuth();
+  if (hasAbility(user, ability)) return children;
+  return (
+    <>
+      <div className="notice info"><Icon name="eye" size={14} />View only. Ask an admin if you need to change this section.</div>
+      <fieldset disabled className="plain">{children}</fieldset>
+    </>
+  );
+}
+
 export default function Settings() {
   const { user } = useAuth();
-  const editor = user.is_admin || user.abilities.includes('change_settings');
   const tab = ({ isActive }) => (isActive ? 'active' : '');
-  const first = user.is_admin ? '/settings/users' : '/settings/health';
+  const first = user.is_admin ? '/settings/users' : '/settings/collection';
+  const sections = [
+    ['collection', 'Collection', CollectionSettings],
+    ['health', 'Health checks', HealthSettings],
+    ['agent', 'Agent', AgentSettings],
+    ['actions', 'Actions', ActionSettings],
+    ['emails', 'Emails', NotificationSettings],
+  ];
   return (
     <>
       <div className="col gap16">
         <PageHead title="Settings" />
         <nav className="tabs" aria-label="Settings sections">
           {user.is_admin && <NavLink to="/settings/users" className={tab}>Users</NavLink>}
-          {editor && <NavLink to="/settings/collection" className={tab}>Collection</NavLink>}
-          {editor && <NavLink to="/settings/health" className={tab}>Health checks</NavLink>}
-          {editor && <NavLink to="/settings/agent" className={tab}>Agent</NavLink>}
-          {editor && <NavLink to="/settings/actions" className={tab}>Actions</NavLink>}
-          {editor && <NavLink to="/settings/emails" className={tab}>Emails</NavLink>}
+          {sections.map(([path, label]) => <NavLink key={path} to={`/settings/${path}`} className={tab}>{label}</NavLink>)}
           {user.is_admin && <NavLink to="/settings/mail" className={tab}>Mail server</NavLink>}
         </nav>
       </div>
       <Routes>
         {user.is_admin && <Route path="users" element={<Users />} />}
         {user.is_admin && <Route path="mail" element={<Mail />} />}
-        {editor && <Route path="collection" element={<CollectionSettings />} />}
-        {editor && <Route path="health" element={<HealthSettings />} />}
-        {editor && <Route path="agent" element={<AgentSettings />} />}
-        {editor && <Route path="actions" element={<ActionSettings />} />}
-        {editor && <Route path="emails" element={<NotificationSettings />} />}
+        {sections.map(([path, , Form]) => (
+          <Route key={path} path={path} element={<Section ability={SECTION_ABILITY[path]}><Form /></Section>} />
+        ))}
         <Route path="notifications" element={<Navigate to="/settings/emails" replace />} />
         <Route path="*" element={<Navigate to={first} replace />} />
       </Routes>

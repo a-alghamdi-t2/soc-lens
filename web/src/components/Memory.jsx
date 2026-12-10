@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ago, api, when } from '../api.js';
+import { ago, api, hasAbility, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import Icon from './Icon.jsx';
 import { toast } from './Toast.jsx';
@@ -121,7 +121,7 @@ function SavedFact({ f, canEdit, onChanged }) {
 // `memory`: { facts, proposals, suggested? }. With `suggested` (a sweep), the first part is what that sweep suggested.
 export default function Memory({ memory, onChanged }) {
   const { user } = useAuth();
-  const canEdit = user.is_admin || user.abilities.includes('change_settings');
+  const canEdit = hasAbility(user, 'device_memory');
   const sweep = Array.isArray(memory.suggested);
   const first = sweep ? memory.suggested : memory.proposals;
   return (

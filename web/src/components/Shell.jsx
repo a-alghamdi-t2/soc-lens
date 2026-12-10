@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { MENU, ago, initials } from '../api.js';
+import { MENU, ago, initials, seesSettings } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { useData } from '../useData.js';
 import AskPanel from './Ask.jsx';
@@ -47,7 +47,7 @@ export default function Shell() {
   }, [reloadCounts]);
   useEffect(() => { try { localStorage.setItem('soc-lens:menu', folded ? 'closed' : 'open'); } catch { /* private mode */ } }, [folded]);
   const canAsk = user.pages.includes('dashboard');
-  const canSettings = user.is_admin || user.abilities.includes('change_settings');
+  const canSettings = seesSettings(user);
   const close = useCallback(() => setAsking(false), []);
 
   useEffect(() => {

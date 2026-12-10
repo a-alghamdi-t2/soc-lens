@@ -7,7 +7,7 @@ import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import { DAY, dayLabel } from '../components/Lists.jsx';
 
-const KINDS = [['all', 'All'], ['settings', 'Settings'], ['users', 'Users'], ['incidents', 'Incidents'], ['actions', 'Actions'], ['notifications', 'Notifications'], ['devices', 'Devices']];
+const KINDS = [['all', 'All'], ['settings', 'Settings'], ['users', 'Users'], ['incidents', 'Incidents'], ['actions', 'Actions'], ['notifications', 'Notifications'], ['devices', 'Devices'], ['database', 'Database']];
 const SETTING_NAMES = { health_checks: 'Health checks', agent: 'Agent settings', actions: 'Action settings', action_prefix: 'Template prefix', collection: 'Collection', notifications: 'Email settings' };
 
 function describe(key, user, item = {}) {
@@ -23,6 +23,7 @@ function describe(key, user, item = {}) {
     const id = key.slice(13);
     return { icon: 'bell', title: user.pages.includes('notifications') ? <Link className="link accent" to={`/notifications?status=all&id=${id}`}>{ntfKey(id)}</Link> : ntfKey(id) };
   }
+  if (key === 'database:query') return { icon: 'database', title: 'Database query' };
   if (key.startsWith('device:')) {
     const id = key.slice(7);
     const name = item.device_name || 'Device';
@@ -45,6 +46,15 @@ const show = (v) => (v === undefined ? '–' : Array.isArray(v) ? (v.length ? v.
 const nice = (path) => path.split('.').filter((p) => p !== 'checks' && p !== 'params').map((p) => p.replace(/_/g, ' ')).join(' › ');
 
 function Changes({ item }) {
+  if (item.key === 'database:query') {
+    const v = item.new_value || {};
+    return (
+      <div className="col" style={{ gap: 4, minWidth: 0 }}>
+        <code className="sql-line" title={v.sql}>{v.sql}</code>
+        <span className={`small ${v.error ? 'crit-text' : 'faint'}`}>{v.error ? `Failed: ${v.error}` : `${v.rows} row${v.rows === 1 ? '' : 's'}`}</span>
+      </div>
+    );
+  }
   const before = flatten(item.old_value ?? {});
   const after = flatten(item.new_value ?? {});
   // Only what the new value holds: a field missing from an older save is not a change.

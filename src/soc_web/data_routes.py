@@ -134,14 +134,14 @@ def decide_resolve(incident_id: int, suggestion_id: int, decision: str, request:
 
 
 def _memory_user(user: User) -> None:
-    """Device memory is shown on the Devices and Sweeps pages; changing it needs "Change settings"."""
+    """Device memory is shown on the Devices and Sweeps pages; changing it needs "Device memory"."""
     if not (user.can_open("devices") or user.can_open("sweeps")):
         raise HTTPException(403, "You do not have access to this page.")
 
 
 @router.post("/memory/{proposal_id}/{decision}")
 def decide_memory(proposal_id: int, decision: str, body: ProposalBody, request: Request,
-                  user: User = Depends(need_ability("change_settings")), conn: psycopg.Connection = Depends(db)):
+                  user: User = Depends(need_ability("device_memory")), conn: psycopg.Connection = Depends(db)):
     """Approve (with corrected wording, if given) or reject one of the agent's waiting memory changes."""
     _memory_user(user)
     if decision not in ("approve", "reject"):
@@ -151,14 +151,14 @@ def decide_memory(proposal_id: int, decision: str, body: ProposalBody, request: 
 
 
 @router.patch("/facts/{fact_id}")
-def patch_fact(fact_id: int, body: FactBody, request: Request, user: User = Depends(need_ability("change_settings")),
+def patch_fact(fact_id: int, body: FactBody, request: Request, user: User = Depends(need_ability("device_memory")),
                conn: psycopg.Connection = Depends(db)):
     _memory_user(user)
     return views.edit_fact(conn, _instance(request), fact_id, user.email, _now(), body.text, body.locked)
 
 
 @router.delete("/facts/{fact_id}")
-def remove_fact(fact_id: int, request: Request, user: User = Depends(need_ability("change_settings")),
+def remove_fact(fact_id: int, request: Request, user: User = Depends(need_ability("device_memory")),
                 conn: psycopg.Connection = Depends(db)):
     _memory_user(user)
     return views.delete_fact(conn, _instance(request), fact_id, user.email, _now())

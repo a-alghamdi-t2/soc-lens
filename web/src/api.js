@@ -37,14 +37,33 @@ export const MENU = [
   { key: 'devices', label: 'Devices', path: '/devices', icon: 'devices', group: 'Monitor' },
   { key: 'actions', label: 'Actions', path: '/actions', icon: 'actions', group: 'Respond' },
   { key: 'changelog', label: 'Change log', path: '/changelog', icon: 'changelog', group: 'Respond' },
+  { key: 'database', label: 'Database', path: '/database', icon: 'database', group: 'Respond' },
 ];
 
-export const ABILITY_LABELS = {
-  approve_actions: 'Approve actions',
-  close_incidents: 'Close incidents',
-  incident_emails: 'Get emails',
-  change_settings: 'Change settings',
-};
+// What a non-admin may do, in groups (Settings → Users). Changing a settings section includes seeing settings.
+export const ABILITY_GROUPS = [
+  { title: 'Settings', items: [
+    ['view_settings', 'View settings'],
+    ['settings_collection', 'Change collection'],
+    ['settings_health', 'Change health checks'],
+    ['settings_agent', 'Change agent'],
+    ['settings_actions', 'Change actions'],
+    ['settings_notifications', 'Change emails'],
+  ] },
+  { title: 'Work', items: [
+    ['request_actions', 'Request actions'],
+    ['approve_actions', 'Approve actions'],
+    ['close_incidents', 'Close incidents'],
+    ['device_memory', 'Edit device memory'],
+    ['incident_emails', 'Get emails'],
+  ] },
+];
+export const ABILITY_LABELS = Object.fromEntries(ABILITY_GROUPS.flatMap((g) => g.items));
+
+// Settings sections and the ability that changes each one (same as SETTINGS_ABILITIES on the server).
+export const SECTION_ABILITY = { collection: 'settings_collection', health: 'settings_health', agent: 'settings_agent', actions: 'settings_actions', emails: 'settings_notifications' };
+export const hasAbility = (user, ability) => Boolean(user?.is_admin || user?.abilities.includes(ability));
+export const seesSettings = (user) => Boolean(user?.is_admin || user?.abilities.some((a) => a === 'view_settings' || a.startsWith('settings_')));
 
 export function initials(user) {
   const base = (user.name || user.email || '?').trim();

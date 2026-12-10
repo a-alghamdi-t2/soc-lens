@@ -93,6 +93,13 @@ def need_page(page: str) -> Callable:
     return check
 
 
+def need_settings_view(user: U.User = Depends(me)) -> U.User:
+    """Dependency: may open the Settings pages (view_settings, or the right to change any section)."""
+    if not user.sees_settings():
+        raise HTTPException(403, "You do not have access to settings.")
+    return user
+
+
 def need_ability(ability: str) -> Callable:
     """Dependency: signed in, and allowed to do this (approve actions, close incidents, ...)."""
     def check(user: U.User = Depends(me)) -> U.User:
@@ -133,6 +140,7 @@ def create_app(settings: WebSettings, database_url: str, *, serve_web: bool = Tr
 
     app = FastAPI(title="soc-lens", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.pool = pool
+    app.state.database_url = database_url  # the Database page opens its own short read-only connections
     app.state.instance = instance
     app.state.model_factory = model_factory
     app.state.web_settings = settings
@@ -280,8 +288,10 @@ def create_app(settings: WebSettings, database_url: str, *, serve_web: bool = Tr
 
     from .data_routes import router as data_router
     from .manage_routes import router as manage_router
+    from .database_routes import router as database_router
     app.include_router(data_router)
     app.include_router(manage_router)
+    app.include_router(database_router)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"])
     def no_api(rest: str):

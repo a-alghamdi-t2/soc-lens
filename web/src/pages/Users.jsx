@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ABILITY_LABELS, MENU, ago, api, initials, when } from '../api.js';
+import { ABILITY_GROUPS, MENU, ago, api, initials, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
@@ -81,7 +81,7 @@ function UserCard({ u, me, onSaved, onLink }) {
             <div className="toggle-row"><span>Admin</span><Switch on={u.is_admin} label={`Admin for ${u.email}`} onChange={(on) => patch({ is_admin: on })} /></div>
           </div>
           {u.is_admin ? (
-            <div style={{ gridColumn: 'span 2' }}>
+            <div style={{ gridColumn: 'span 3' }}>
               <span className="label">Access</span>
               <span className="hint">Admins open every page and can do everything, including managing users. Turn Admin off to choose pages one by one.</span>
             </div>
@@ -97,14 +97,18 @@ function UserCard({ u, me, onSaved, onLink }) {
                   ))}
                 </div>
               </div>
-              <div>
-                <span className="label">Can do</span>
-                {Object.entries(ABILITY_LABELS).map(([key, label]) => (
-                  <div key={key} className="toggle-row"><span>{label}</span>
-                    <Switch on={u.abilities.includes(key)} label={`${label} for ${u.email}`} onChange={(on) => toggleAbility(key, on)} />
+              {ABILITY_GROUPS.map((g) => (
+                <div key={g.title}>
+                  <span className="label">{g.title}</span>
+                  <div className="toggles one">
+                    {g.items.map(([key, label]) => (
+                      <div key={key} className="toggle-row"><span>{label}</span>
+                        <Switch on={u.abilities.includes(key)} label={`${label} for ${u.email}`} onChange={(on) => toggleAbility(key, on)} />
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </div>
+              ))}
             </>
           )}
         </div>
