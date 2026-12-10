@@ -84,6 +84,26 @@ function group(events) {
 
 const short = (name) => (name || '').replace(/^Running \((\d+%)\)$/, '$1').replace('Completed successfully', 'Completed');
 
+// KSC writes an event's details as "Label: value" lines. Show them as tidy rows (12/10); the line that only
+// repeats the event's name ("Event type: …") is left out. Text without labels stays as text.
+export function Described({ text, name }) {
+  const rows = [];
+  const rest = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const at = line.indexOf(': ');
+    if (at > 0 && at < 40) rows.push([line.slice(0, at).trim(), line.slice(at + 2).trim()]);
+    else if (line.trim()) rest.push(line.trim());
+  }
+  const shown = rows.filter(([k, v]) => !(k === 'Event type' && v === (name || '').trim()));
+  if (!shown.length) return <span className="tl-desc">{text}</span>;
+  return (
+    <>
+      <dl className="kv">{shown.map(([k, v], i) => <Fragment key={i}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
+      {rest.length > 0 && <span className="tl-desc">{rest.join(' ')}</span>}
+    </>
+  );
+}
+
 export function EventTimeline({ events, showDevice = false, empty = 'No events.' }) {
   if (!events.length) return <Empty text={empty} />;
   const sorted = [...events].sort((a, b) => new Date(b.time) - new Date(a.time) || b.id - a.id);
@@ -118,7 +138,7 @@ export function EventTimeline({ events, showDevice = false, empty = 'No events.'
               <span className="tl-title">{first.event_name || first.event_type}</span>
               {(first.threat_name || first.task_name) && <span className="tl-sub">{first.threat_name || first.task_name}</span>}
               {first.object_name && <span className="mono ell" title={first.object_name}>{first.object_name}</span>}
-              {first.description && first.description !== first.event_name && <span className="tl-desc">{first.description}</span>}
+              {first.description && first.description !== first.event_name && <Described text={first.description} name={first.event_name} />}
               <span className="tl-meta">
                 {showDevice && first.subject_device_name && <span>{first.subject_device_name}</span>}
                 <span>Event {first.id}</span>

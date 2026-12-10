@@ -13,20 +13,23 @@ router = APIRouter(prefix="/api/database")
 
 class QueryBody(BaseModel):
     sql: str
+    page: int = 1
+    export: bool = False  # True: up to database.EXPORT_ROWS rows for a CSV download
 
 
 @router.get("/tables")
 def get_tables(_: User = Depends(need_page("database")), conn: psycopg.Connection = Depends(db)):
-    return {"items": database.tables(conn), "max_rows": database.MAX_ROWS, "seconds": database.QUERY_SECONDS}
+    return {"items": database.tables(conn), "page_size": database.PAGE_SIZE, "export_rows": database.EXPORT_ROWS,
+            "seconds": database.QUERY_SECONDS}
 
 
 @router.get("/tables/{name}")
-def get_table(name: str, request: Request, _: User = Depends(need_page("database")),
+def get_table(name: str, request: Request, page: int = 1, _: User = Depends(need_page("database")),
               conn: psycopg.Connection = Depends(db)):
-    return database.table(conn, request.app.state.database_url, name)
+    return database.table(conn, request.app.state.database_url, name, page)
 
 
 @router.post("/query")
 def post_query(body: QueryBody, request: Request, user: User = Depends(need_page("database")),
                conn: psycopg.Connection = Depends(db)):
-    return database.run_query(conn, request.app.state.database_url, body.sql, user.email)
+    return database.run_query(conn, request.app.state.database_url, body.sql, user.email, body.page, body.export)

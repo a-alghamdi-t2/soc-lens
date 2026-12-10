@@ -84,7 +84,7 @@ def test_incident_context(lab):
             "EICAR-Test-File on LAB-PC01 (removed)") in text
     assert "<- this run" in text
     assert ("vendor_critical (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
-            "KSC status Critical: Security application is not installed (LAB-PC01)") in text
+            "KSC status Critical on LAB-PC01: Security application is not installed") in text
     assert ('"type": "GNRL_EV_OBJECT_DELETED", "name": "Object deleted", "kaspersky_severity": "Warning (2 of 4)", '
             '"product": "KES"') in text
     # 3 EICAR chains, 4 incidents (3 threats, status Critical), all within 7 days of NOW; the update failure is a

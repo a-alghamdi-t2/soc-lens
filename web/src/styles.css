@@ -954,3 +954,15 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: conten
 .crit-text { color: var(--crit); }
 @media (max-width: 900px) { .db-layout { grid-template-columns: 1fr; } .db-tables { position: static; max-height: 300px; } }
 .toggles.one { grid-template-columns: 1fr; }
+
+/* Pages of 50 under a list (12/10) */
+.pages-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.filter-select { width: 210px; height: 36px; font-size: 13px; text-overflow: ellipsis; }
+/* A long device name stays inside its column (12/10) */
+.table td .dev { display: flex; max-width: 100%; }
+/* The Database table's header is solid, so rows don't show through when scrolling (12/10) */
+.db-table th { background: var(--panel-solid); }
+/* An event's KSC text as tidy label/value rows (12/10) */
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 14px; font-size: 12.5px; margin-top: 2px; }
+.kv dt { color: var(--faint); white-space: nowrap; }
+.kv dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }

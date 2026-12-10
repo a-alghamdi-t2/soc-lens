@@ -89,9 +89,9 @@ def test_lab_history(conn):
     assert by_events[(84,)]["devices"] == [LAB_PC01]  # the subject, not the reporter
     assert by_events[(9,)]["devices"] == [KSC_SRV]
     titles = {tuple(i["events"]): i["title"] for i in found}
-    assert titles[(1, 2, 3)] == "Limited functionality mode: 3 notices (KSC-SRV)"
-    assert titles[(9,)] == "KSC status Critical: Security application is not installed (KSC-SRV)"
-    assert titles[(84,)] == "KSC status Critical: Security application is not installed (LAB-PC01)"
+    assert titles[(1, 2, 3)] == "Limited functionality mode on KSC-SRV · 3 notices"
+    assert titles[(9,)] == "KSC status Critical on KSC-SRV: Security application is not installed"
+    assert titles[(84,)] == "KSC status Critical on LAB-PC01: Security application is not installed"
     vendor = dict(conn.execute("SELECT rule_id || ':' || id, vendor_severity FROM incidents").fetchall())
     assert set(vendor.values()) == {4}  # every lab incident came from events Kaspersky marks Critical
     zip_scan = by_events[(450, 451, 452, 453)]
@@ -239,3 +239,18 @@ def test_incident_shows_kaspersky_severity_of_its_events(conn):
     from soc_core.incidents import rejudge
     rejudge(conn, RULES, "kaspersky", "lab", now=NOW)
     assert incidents(conn)[0]["kaspersky"] == 4
+
+
+def test_short_titles_keep_one_telling_detail():
+    from source_kaspersky.rules import KasperskyRules
+    cert = ("Event type: The application established a connection to a website with an untrusted certificate\r\n"
+            "Component: Protection\r\nServer address: relay-1.net.anydesk.com\r\nName: AnyDesk.exe\r\nProcess ID: 4748")
+    e = {"event_type": "00000039", "event_name": "The application established a connection to a website with an untrusted certificate",
+         "description": cert, "subject_device_name": "PC-1"}
+    title = KasperskyRules._critical_title([e], "PC-1")
+    assert title == ("The application established a connection to a website with an untrusted certificate on PC-1 · "
+                     "relay-1.net.anydesk.com")
+    other = dict(e, description=cert.replace("relay-1", "relay-2").replace("4748", "9999"))
+    assert KasperskyRules._critical_title([e, other], "PC-1").endswith("on PC-1 · 2 notices")
+    same_place = dict(e, description=cert.replace("4748", "1"))  # only the process id differs: still one place
+    assert KasperskyRules._critical_title([e, same_place], "PC-1").endswith("· relay-1.net.anydesk.com")

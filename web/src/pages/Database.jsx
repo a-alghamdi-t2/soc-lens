@@ -5,9 +5,11 @@ import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import { toast } from '../components/Toast.jsx';
+import Pager from '../components/Pager.jsx';
 
 // The Database page (batch 1): the tables on the left, read-only SQL on the right.
-// Queries run on the server in a read-only transaction; typed queries go to the Change log.
+// Queries run on the server in a read-only transaction; typed queries go to the Change log (their first page).
+// Results come 50 rows a page; Download CSV takes up to 10,000 rows (12/10).
 
 const count = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n.toLocaleString('en-US'));
 
@@ -42,7 +44,7 @@ function Results({ result, busy, error }) {
             {result.rows.length === 0 && <tr><td colSpan={result.columns.length + 1} className="faint">No rows.</td></tr>}
             {result.rows.map((r, i) => (
               <tr key={i}>
-                <td className="n">{i + 1}</td>
+                <td className="n">{(result.offset || 0) + i + 1}</td>
                 {r.map((v, k) => {
                   const s = show(v);
                   const long = s.text.length > 80;
@@ -73,49 +75,60 @@ function Results({ result, busy, error }) {
 export default function Database() {
   const { data, error: listError } = useData('/database/tables');
   const [filter, setFilter] = useState('');
-  const [picked, setPicked] = useState(null); // { name, columns }
+  const [picked, setPicked] = useState(null); // { name, columns, sql } of the table that was clicked
+  const [shown, setShown] = useState(null);   // what the result shows: { table } or { sql }, for turning pages
   const [sql, setSql] = useState('');
   const [result, setResult] = useState(null);
+  const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const box = useRef(null);
 
   const tables = useMemo(() => (data?.items || []).filter((t) => t.name.includes(filter.trim().toLowerCase())), [data, filter]);
 
-  async function openTable(name) {
+  async function load(what, n) {
     setBusy(true); setError('');
     try {
-      const t = await api(`/database/tables/${encodeURIComponent(name)}`);
-      setPicked({ name: t.name, columns: t.columns, sql: t.sql }); setSql(t.sql); setResult(t.preview);
+      if (what.table) {
+        const t = await api(`/database/tables/${encodeURIComponent(what.table)}?page=${n}`);
+        setPicked({ name: t.name, columns: t.columns, sql: t.sql }); setSql(t.sql); setResult(t.preview);
+      } else {
+        setResult(await api('/database/query', { method: 'POST', body: { sql: what.sql, page: n } }));
+      }
+      setShown(what); setPage(n);
     } catch (err) { setError(err.message); setResult(null); }
     finally { setBusy(false); }
   }
 
-  async function run() {
+  const openTable = (name) => load({ table: name }, 1);
+
+  function run() {
     if (!sql.trim() || busy) return;
     if (picked && sql !== picked.sql) setPicked(null); // the column list belongs to the table that was clicked
-    setBusy(true); setError('');
-    try { setResult(await api('/database/query', { method: 'POST', body: { sql } })); }
-    catch (err) { setError(err.message); setResult(null); }
-    finally { setBusy(false); }
+    load(picked && sql === picked.sql ? { table: picked.name } : { sql }, 1);
   }
 
-  // Copy: the rows as JSON (one object per row). Download: a .csv file (with a BOM so Excel reads Arabic correctly).
   async function copyJson() {
     const rows = result.rows.map((r) => Object.fromEntries(result.columns.map((c, k) => [c, r[k]])));
-    try { await navigator.clipboard.writeText(JSON.stringify(rows, null, 2)); toast('Copied as JSON', `${rows.length} rows`); }
+    try { await navigator.clipboard.writeText(JSON.stringify(rows, null, 2)); toast('Copied as JSON', `${rows.length} rows on this page`); }
     catch { toast.error('Could not copy', 'The browser did not allow it.'); }
   }
 
-  function downloadCsv() {
-    const d = new Date(); const two = (n) => String(n).padStart(2, '0');
-    const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`; // local time
-    const name = `soc-lens-${picked?.name || 'query'}-${stamp}.csv`;
-    const url = URL.createObjectURL(new Blob(['\ufeff', csv(result)], { type: 'text/csv;charset=utf-8' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: name });
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('Downloaded', name);
+  // The whole result (up to 10,000 rows), not only this page. A .csv with a BOM so Excel reads Arabic correctly.
+  async function downloadCsv() {
+    const text = shown?.table ? picked?.sql : shown?.sql;
+    if (!text) return;
+    try {
+      const all = await api('/database/query', { method: 'POST', body: { sql: text, export: true } });
+      const d = new Date(); const two = (n) => String(n).padStart(2, '0');
+      const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`; // local time
+      const name = `soc-lens-${shown?.table || 'query'}-${stamp}.csv`;
+      const url = URL.createObjectURL(new Blob(['\ufeff', csv(all)], { type: 'text/csv;charset=utf-8' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: name });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Downloaded', `${name} · ${all.rows.length.toLocaleString('en-US')} rows${all.more ? ' (the first 10,000)' : ''}`);
+    } catch (err) { toast.error('Could not download', err.message); }
   }
 
   useEffect(() => { box.current?.focus(); }, []);
@@ -155,7 +168,7 @@ export default function Database() {
                 onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } }} />
             </div>
             <div className="card-f db-bar">
-              <span className="db-lock"><Icon name="lock" size={12} />Read only · {data?.seconds ?? 10} s · up to {data?.max_rows ?? 500} rows</span>
+              <span className="db-lock"><Icon name="lock" size={12} />Read only · {data?.seconds ?? 10} s · {data?.page_size ?? 50} rows a page</span>
               <span className="small faint">Ctrl + Enter</span>
               <button type="button" className="btn primary sm" onClick={run} disabled={busy || !sql.trim()}><Icon name="play" size={12} />Run</button>
             </div>
@@ -177,14 +190,17 @@ export default function Database() {
               <h2>Result</h2>
               {result && !busy && !error && (
                 <div className="row" style={{ gap: 12 }}>
-                  <span className="small faint">{result.rows.length}{result.truncated ? '+' : ''} rows · {result.ms} ms</span>
+                  <span className="small faint">{result.total != null ? `${result.total.toLocaleString('en-US')} rows` : `${result.rows.length}${result.more ? '+' : ''} rows`} · {result.ms} ms</span>
                   {result.rows.length > 0 && <button type="button" className="btn sm" onClick={copyJson}><Icon name="copy" size={13} />Copy JSON</button>}
                   {result.rows.length > 0 && <button type="button" className="btn sm" onClick={downloadCsv}><Icon name="download" size={13} />Download CSV</button>}
                 </div>
               )}
             </div>
-            {result?.truncated && !busy && !error && <div className="notice warn" style={{ margin: '12px 20px 0' }}>Only the first {result.rows.length} rows are shown. Add a WHERE or LIMIT to narrow it.</div>}
             <Results result={result} busy={busy} error={error} />
+            {result && !busy && !error && (
+              <Pager page={page} size={data?.page_size ?? 50} total={result.total} count={result.rows.length} more={result.more}
+                onPage={(n) => load(shown, n)} />
+            )}
           </section>
         </div>
       </div>

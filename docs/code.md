@@ -145,7 +145,9 @@ Pages refresh every 60 seconds, only while the browser tab is visible.
 
 | File | What it does |
 |---|---|
-| `soc_web/database.py` | The Database page (12/10): `tables`, `table` (columns + newest 50 rows), `run_query` (one statement that returns rows, wrapped in `SELECT * FROM (…) LIMIT`, sent prepared so a second statement can't run, on its own connection in a READ ONLY transaction, 10 s timeout, 500 rows, always rolled back; logged as `database:query`) |
+| `soc_web/database.py` | The Database page (12/10): `tables`, `table` (columns + newest 50 rows), `run_query` (one statement that returns rows, wrapped in `SELECT * FROM (…) LIMIT 51 OFFSET …`, sent prepared so a second statement can't run, on its own connection in a READ ONLY transaction, 10 s timeout, 50 rows a page with a total if counting is quick, up to 10,000 for a CSV, always rolled back; the first page is logged as `database:query`) |
+| `web/src/components/Pager.jsx` | Previous / Next under a list, "51–100 of 863" (12/10) |
+| `web/src/components/Confirm.jsx` | The "are you sure?" pop-up, drawn on the page body (12/10) |
 | `soc_web/database_routes.py` | `/api/database/tables`, `/tables/{name}`, `/query` (page `database`) |
 | `soc_web/manage.py` | `actions_list`, `request` (needs "Request actions"), `decide` (approve or reject; needs "Approve actions"), `settings_all` / `save` (health checks, agent, action runner; each checked by its model before saving), `changelog` (settings_changes, newest first, by kind or search) |
 | `soc_web/manage_routes.py` | The API for those |

@@ -164,13 +164,25 @@ def menu_counts(conn, instance: str | None, incidents: bool, actions: bool, noti
             "last_event_saved": _iso(saved[0]) if saved else None}
 
 
+# ---------- paging (12/10): every long list shows 50 per page ----------
+
+PAGE_SIZE = 50
+
+
+def _paging(page: int, total: int, size: int = PAGE_SIZE) -> tuple[int, dict[str, int]]:
+    """The OFFSET for this page, and what the page shows about itself (page, pages, total, size)."""
+    pages = max(1, -(-total // size))
+    page = min(max(1, page), pages)
+    return (page - 1) * size, {"page": page, "pages": pages, "total": total, "size": size}
+
+
 # ---------- notifications (our own rules, 12/03) ----------
 
 _NOTE_COLS = ("id, rule_id, title, vendor_severity, status, device_ids, device_names, first_seen, last_seen, event_count, "
               "details, handled_at, handled_by")
 
 
-def notifications_list(conn, instance: str, status: str = "new", q: str = "") -> dict[str, Any]:
+def notifications_list(conn, instance: str, status: str = "new", q: str = "", page: int = 1) -> dict[str, Any]:
     where, args = ["source = %s", "source_instance = %s"], [SOURCE, instance]
     if status in ("new", "handled"):
         where.append("status = %s")
@@ -178,11 +190,14 @@ def notifications_list(conn, instance: str, status: str = "new", q: str = "") ->
     if q:
         where.append("(title ILIKE %s OR array_to_string(device_names, ' ') ILIKE %s OR id::text = %s)")
         args += [f"%{q}%", f"%{q}%", re.sub(r"^(#|ntf-?)", "", q.strip(), flags=re.I)]
+    total = conn.execute(f"SELECT count(*) FROM rule_notifications WHERE {' AND '.join(where)}", args).fetchone()[0]
+    offset, paging = _paging(page, total)
     items = _rows(conn, f"SELECT {_NOTE_COLS} FROM rule_notifications WHERE {' AND '.join(where)} "
-                        "ORDER BY last_seen DESC LIMIT 200", tuple(args))
+                        "ORDER BY last_seen DESC, id DESC LIMIT %s OFFSET %s", (*args, PAGE_SIZE, offset))
     counts = dict(conn.execute("SELECT status, count(*) FROM rule_notifications WHERE source = %s AND source_instance = %s "
                                "GROUP BY status", (SOURCE, instance)).fetchall())
-    return {"items": [_jsonable(i) for i in items], "counts": {"new": counts.get("new", 0), "handled": counts.get("handled", 0)}}
+    return {"items": [_jsonable(i) for i in items], "counts": {"new": counts.get("new", 0), "handled": counts.get("handled", 0)},
+            **paging}
 
 
 def notification_detail(conn, instance: str, notification_id: int) -> dict[str, Any]:
@@ -219,15 +234,32 @@ _LOOKS_RESOLVED = ("status = 'open' AND EXISTS (SELECT 1 FROM resolve_suggestion
 
 
 def incidents_list(conn, instance: str, tab: str = "all", status: str = "open", q: str = "", resolved: bool = False,
-                   limit: int = 200) -> dict[str, Any]:
-    """The incident list. `resolved` = only open incidents the agent thinks are resolved (12/05)."""
-    where, args = ["source = %s", "source_instance = %s"], [SOURCE, instance]
+                   page: int = 1, event_name: str = "", device_id: str = "", size: int = PAGE_SIZE) -> dict[str, Any]:
+    """The incident list, 50 per page. `resolved` = only open incidents the agent thinks are resolved (12/05).
+    `event_name` / `device_id` filter by an event type inside the incident, or a device (12/10); the lists of
+    types and devices to choose from come from the incidents with the same status."""
+    base, base_args = ["source = %s", "source_instance = %s"], [SOURCE, instance]
     if status in ("open", "closed"):
-        where.append("status = %s")
-        args.append(status)
+        base.append("status = %s")
+        base_args.append(status)
+    types = conn.execute(
+        "SELECT e.event_name, count(DISTINCT i.id) FROM incidents i JOIN incident_events ie ON ie.incident_id = i.id "
+        f"JOIN events e ON e.id = ie.event_id WHERE {' AND '.join('i.' + w for w in base)} AND e.event_name IS NOT NULL "
+        "GROUP BY 1 ORDER BY 2 DESC, 1", base_args).fetchall()
+    devices = conn.execute(
+        "SELECT d.id, d.name, count(*) FROM incidents i, unnest(i.device_ids, i.device_names) AS d(id, name) "
+        f"WHERE {' AND '.join('i.' + w for w in base)} GROUP BY 1, 2 ORDER BY 3 DESC, 2", base_args).fetchall()
+    where, args = list(base), list(base_args)
     if q:
         where.append("(title ILIKE %s OR array_to_string(device_names, ' ') ILIKE %s OR id::text = %s)")
         args += [f"%{q}%", f"%{q}%", re.sub(r"^(#|inc-?)", "", q.strip(), flags=re.I)]
+    if event_name:
+        where.append("EXISTS (SELECT 1 FROM incident_events ie JOIN events e ON e.id = ie.event_id "
+                     "WHERE ie.incident_id = incidents.id AND e.event_name = %s)")
+        args.append(event_name)
+    if device_id:
+        where.append("%s = ANY(device_ids)")
+        args.append(device_id)
     looks_resolved = conn.execute(f"SELECT count(*) FROM incidents WHERE {' AND '.join(where)} AND {_LOOKS_RESOLVED}",
                                   args).fetchone()[0]
     if resolved:
@@ -237,10 +269,14 @@ def incidents_list(conn, instance: str, tab: str = "all", status: str = "open", 
     if tab in TABS:
         where.append("entry_point = %s")
         args.append(TABS[tab])
+    total = conn.execute(f"SELECT count(*) FROM incidents WHERE {' AND '.join(where)}", args).fetchone()[0]
+    offset, paging = _paging(page, total, size)
     rows = _rows(conn, f"SELECT {_INCIDENT_COLS} FROM incidents WHERE {' AND '.join(where)} "
-                       f"ORDER BY last_seen DESC LIMIT %s", (*args, min(limit, 500)))
+                       f"ORDER BY last_seen DESC, id DESC LIMIT %s OFFSET %s", (*args, size, offset))
     return {"counts": {**{k: counts.get(k, 0) for k in ("rules", "kaspersky", "agent")}, "resolved": looks_resolved},
-            "items": [_incident(r) for r in rows]}
+            "types": [{"name": t[0], "count": t[1]} for t in types],
+            "devices": [{"id": d[0], "name": d[1], "count": d[2]} for d in devices],
+            "items": [_incident(r) for r in rows], **paging}
 
 
 # What the incident and sweep pages show of an action (the agent's suggestions, with Approve and Reject).
@@ -423,8 +459,8 @@ def _day_start(now: datetime, tz: ZoneInfo) -> datetime:
     return local.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def sweeps_list(conn, instance: str, now: datetime, device_id: str | None = None, limit: int = 100,
-                show: str = "all") -> dict[str, Any]:
+def sweeps_list(conn, instance: str, now: datetime, device_id: str | None = None, limit: int = PAGE_SIZE,
+                show: str = "all", page: int = 1) -> dict[str, Any]:
     """The sweep list. `show`: all | findings (runs that found something) | memory (memory waiting for a person) (12/05)."""
     base, args = ["r.source = %s", "r.source_instance = %s", "r.trigger = 'sweep'"], [SOURCE, instance]
     devices = _rows(conn, f"SELECT DISTINCT r.device_id, COALESCE((SELECT d.device_name FROM devices d WHERE d.source = r.source "
@@ -438,8 +474,10 @@ def sweeps_list(conn, instance: str, now: datetime, device_id: str | None = None
         where.append("EXISTS (SELECT 1 FROM sweep_findings f WHERE f.run_id = r.id)")
     elif show == "memory":
         where.append("EXISTS (SELECT 1 FROM fact_proposals p WHERE p.run_id = r.id AND p.status = 'waiting')")
-    rows = _rows(conn, f"SELECT {_RUN_COLS} FROM agent_runs r WHERE {' AND '.join(where)} ORDER BY r.started_at DESC, r.id DESC LIMIT %s",
-                 (*args, min(limit, 300)))
+    total = conn.execute(f"SELECT count(*) FROM agent_runs r WHERE {' AND '.join(where)}", args).fetchone()[0]
+    offset, paging = _paging(page, total, min(limit, PAGE_SIZE))
+    rows = _rows(conn, f"SELECT {_RUN_COLS} FROM agent_runs r WHERE {' AND '.join(where)} ORDER BY r.started_at DESC, r.id DESC "
+                       "LIMIT %s OFFSET %s", (*args, paging["size"], offset))
     today = _day_start(now, _tz(conn))
     k = conn.execute(
         "SELECT count(*), COALESCE(sum(r.event_count), 0), "
@@ -451,7 +489,7 @@ def sweeps_list(conn, instance: str, now: datetime, device_id: str | None = None
         (SOURCE, instance, today, SOURCE, instance, today, SOURCE, instance, today)).fetchone()
     return {"today": {"runs": k[0], "events": int(k[1]), "findings": k[2], "incidents": k[3]},
             "devices": [{"device_id": d["device_id"], "name": d["name"].removeprefix("name:")} for d in devices],
-            "items": [_run(r) for r in rows]}
+            "items": [_run(r) for r in rows], **paging}
 
 
 def sweep_detail(conn, instance: str, run_id: int, now: datetime) -> dict[str, Any]:

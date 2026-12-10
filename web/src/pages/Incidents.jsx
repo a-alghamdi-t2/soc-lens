@@ -10,6 +10,7 @@ import Loader from '../components/Loader.jsx';
 import Popup from '../components/Popup.jsx';
 import SuggestedActions from '../components/Suggested.jsx';
 import { useData } from '../useData.js';
+import Pager from '../components/Pager.jsx';
 import { toast } from '../components/Toast.jsx';
 
 const STATUSES = [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']];
@@ -169,11 +170,18 @@ export default function Incidents() {
   const id = params.get('id');
   const [q, setQ] = useState(params.get('q') || '');
   const resolved = params.get('resolved') === '1';
-  const path = `/incidents?tab=${tab}&status=${status}&q=${encodeURIComponent(params.get('q') || '')}${resolved ? '&resolved=1' : ''}`;
+  const page = Number(params.get('page')) || 1;
+  const type = params.get('type') || '';
+  const device = params.get('device') || '';
+  const path = `/incidents?tab=${tab}&status=${status}&q=${encodeURIComponent(params.get('q') || '')}${resolved ? '&resolved=1' : ''}`
+    + `&page=${page}&type=${encodeURIComponent(type)}&device=${encodeURIComponent(device)}`;
   const { data, error, reload } = useData(path, 60);
+  useEffect(() => { if (data) refreshCounts(); }, [data]); // the menu number follows what this page just loaded
 
+  // Any change of filter goes back to page 1; turning the page keeps the filters.
   const set = (changes) => {
     const next = new URLSearchParams(params);
+    if (!('page' in changes) && !('id' in changes && Object.keys(changes).length === 1)) next.delete('page');
     Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
     setParams(next, { replace: true });
   };
@@ -201,12 +209,26 @@ export default function Incidents() {
             </button>
           )}
         </div>
-        <form className="search" style={{ width: 280 }} onSubmit={(e) => { e.preventDefault(); set({ q: q.trim(), id: null }); }}>
+        <div className="row" style={{ gap: 8 }}>
+          <label htmlFor="ftype" className="sr-only">Event type</label>
+          <select id="ftype" className="input sm filter-select" value={type} onChange={(e) => set({ type: e.target.value, id: null })}>
+            <option value="">All event types</option>
+            {type && !data?.types.some((t) => t.name === type) && <option value={type}>{type}</option>}
+            {data?.types.map((t) => <option key={t.name} value={t.name}>{t.name} ({t.count})</option>)}
+          </select>
+          <label htmlFor="fdev" className="sr-only">Device</label>
+          <select id="fdev" className="input sm filter-select" value={device} onChange={(e) => set({ device: e.target.value, id: null })}>
+            <option value="">All devices</option>
+            {device && !data?.devices.some((d) => d.id === device) && <option value={device}>{device}</option>}
+            {data?.devices.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.count})</option>)}
+          </select>
+        <form className="search" style={{ width: 260 }} onSubmit={(e) => { e.preventDefault(); set({ q: q.trim(), id: null }); }}>
           <Icon name="search" size={14} />
           <label htmlFor="q" className="sr-only">Search incidents</label>
           <input id="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, device or key" />
           {params.get('q') && <button type="button" className="link" onClick={() => { setQ(''); set({ q: null, id: null }); }}>Clear</button>}
         </form>
+        </div>
       </div>
 
       <section className="card" aria-label="Incident list">
@@ -216,6 +238,7 @@ export default function Incidents() {
           <IncidentTable items={data.items} byDay selected={id} onPick={(r) => set({ id: String(r.id) })}
             empty={resolved ? 'No open incidents look resolved.' : status === 'open' ? 'No open incidents here.' : 'Nothing found.'} />
         )}
+        {data && <Pager page={data.page} size={data.size} total={data.total} count={data.items.length} onPage={(n) => { set({ page: String(n) }); window.scrollTo({ top: 0 }); }} />}
       </section>
       {id && <Detail id={id} onChanged={reload} onClose={() => set({ id: null })} />}
     </>

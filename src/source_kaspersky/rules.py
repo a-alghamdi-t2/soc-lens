@@ -108,18 +108,17 @@ class KasperskyRules:
 
     @staticmethod
     def _critical_title(events, device) -> str:
-        """KSC's reason as the title, not only the event name ("Device status is Critical.")."""
+        """A short title (12/10): what happened, on which device, and one telling detail if the event has one
+        ("… on PC-1 · relay-1.net.anydesk.com"). The full text stays in the events below the title."""
         e = events[0]
         texts = _distinct(events, "description")
         if e["event_type"] == "KLSRV_HOST_STATUS_CRITICAL" and texts:
             reason = texts[0].split("has changed to Critical:", 1)[-1].strip().rstrip(".")
-            return f"KSC status Critical: {reason} ({device})"
+            return _cut(f"KSC status Critical on {device}: {reason}", 200)
         name = (e["event_name"] or e["event_type"]).rstrip(".")
-        if len(texts) == 1:
-            return f"{name}: {texts[0].rstrip('.')} ({device})"
-        if len(texts) > 1:
-            return f"{name}: {len(texts)} notices ({device})"
-        return f"{name} ({device})"
+        hints = _distinct([{"h": _hint(t)} for t in texts], "h")
+        tail = f" · {hints[0]}" if len(hints) == 1 else f" · {len(texts)} notices" if len(texts) > 1 else ""
+        return _cut(f"{name} on {device}{tail}", 200)
 
     def _threat(self, events, device, now) -> Verdict:
         types = {e["event_type"] for e in events}
@@ -139,3 +138,23 @@ class KasperskyRules:
                 "steps": steps,
             },
         )
+
+
+# The field of a KSC description that best tells one notice from another, in this order (12/10).
+_HINT_FIELDS = ("Server address", "Object name", "Additional", "Error", "Invalid user name", "Name", "Application")
+
+
+def _hint(text: str) -> str:
+    fields = {}
+    for line in (text or "").splitlines():
+        key, sep, value = line.partition(": ")
+        if sep and value.strip():
+            fields.setdefault(key.strip(), value.strip())
+    for key in _HINT_FIELDS:
+        if key in fields:
+            return _cut(fields[key], 60)
+    return ""
+
+
+def _cut(text: str, n: int) -> str:
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"

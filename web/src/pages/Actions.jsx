@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx';
 import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
+import Confirm from '../components/Confirm.jsx';
 import { useData } from '../useData.js';
 import { toast } from '../components/Toast.jsx';
 
@@ -19,28 +20,7 @@ const STATUS = {
 const DEVICE_STATE = { finished: 'var(--ok)', 'finished with warning': 'var(--warn)', failed: 'var(--crit)', running: 'var(--accent)' };
 const GROUPS = [['waiting', 'Waiting'], ['running', 'Running'], ['finished', 'Finished'], ['all', 'All']];
 
-// The prefix decides which KSC tasks are templates. Changing it asks first, in a pop-up.
-function Confirm({ title, text, yes, onYes, onNo }) {
-  const first = useRef(null);
-  useEffect(() => {
-    first.current?.focus();
-    const key = (e) => { if (e.key === 'Escape') onNo(); };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <div className="modal-back" onClick={onNo}>
-      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text" onClick={(e) => e.stopPropagation()}>
-        <h2 id="confirm-title" className="row" style={{ gap: 8 }}><Icon name="alert" size={16} color="var(--warn)" />{title}</h2>
-        <p id="confirm-text" className="prose">{text}</p>
-        <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
-          <button type="button" className="btn quiet" onClick={onNo}>Cancel</button>
-          <button ref={first} type="button" className="btn primary" onClick={onYes}>{yes}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
+// The prefix decides which KSC tasks are templates. Changing it asks first, in a pop-up (components/Confirm.jsx).
 
 function Templates({ data, canEdit, onSaved }) {
   const [editing, setEditing] = useState(false);

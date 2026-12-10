@@ -21,11 +21,25 @@ function Kpi({ label, to, children, foot, color }) {
   return to ? <Link to={to} className="card kpi" style={style}>{body}</Link> : <div className="card kpi" style={style}>{body}</div>;
 }
 
+// A smooth line through the points that never goes above or below its neighbours (monotone cubic,
+// Fritsch–Carlson). The old curve overshot: a day with 0 events dipped below zero (12/10).
 function smooth(points) {
+  const n = points.length;
+  if (n < 2) return `M${points[0][0]},${points[0][1]}`;
+  const dx = []; const slope = [];
+  for (let i = 0; i < n - 1; i++) { dx.push(points[i + 1][0] - points[i][0]); slope.push((points[i + 1][1] - points[i][1]) / dx[i]); }
+  const m = [slope[0]];
+  for (let i = 1; i < n - 1; i++) m.push(slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2);
+  m.push(slope[n - 2]);
+  for (let i = 0; i < n - 1; i++) {
+    if (slope[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / slope[i]; const b = m[i + 1] / slope[i]; const h = a * a + b * b;
+    if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * slope[i]; m[i + 1] = t * b * slope[i]; }
+  }
   let d = `M${points[0][0]},${points[0][1]}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i - 1] || points[i]; const p1 = points[i]; const p2 = points[i + 1]; const p3 = points[i + 2] || p2;
-    d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6},${p2[1] - (p3[1] - p1[1]) / 6} ${p2[0]},${p2[1]}`;
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = points[i]; const [x1, y1] = points[i + 1]; const h = dx[i] / 3;
+    d += ` C${x0 + h},${y0 + m[i] * h} ${x1 - h},${y1 - m[i + 1] * h} ${x1},${y1}`;
   }
   return d;
 }

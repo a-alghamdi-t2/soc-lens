@@ -61,9 +61,9 @@ def get_counts(request: Request, user: User = Depends(me), conn: psycopg.Connect
 
 
 @router.get("/notifications")
-def get_notifications(request: Request, status: str = "new", q: str = "", _: User = Depends(need_page("notifications")),
-                      conn: psycopg.Connection = Depends(db)):
-    return views.notifications_list(conn, _instance(request), status, q.strip()[:100])
+def get_notifications(request: Request, status: str = "new", q: str = "", page: int = 1,
+                      _: User = Depends(need_page("notifications")), conn: psycopg.Connection = Depends(db)):
+    return views.notifications_list(conn, _instance(request), status, q.strip()[:100], page)
 
 
 @router.get("/notifications/{notification_id}")
@@ -96,8 +96,10 @@ def post_ask(body: AskBody, request: Request, user: User = Depends(need_page("da
 
 @router.get("/incidents")
 def get_incidents(request: Request, tab: str = "all", status: str = "open", q: str = "", resolved: bool = False,
+                  page: int = 1, type: str = "", device: str = "",
                   _: User = Depends(need_page("incidents")), conn: psycopg.Connection = Depends(db)):
-    return views.incidents_list(conn, _instance(request), tab, status, q.strip()[:100], resolved)
+    return views.incidents_list(conn, _instance(request), tab, status, q.strip()[:100], resolved, page,
+                                type.strip()[:300], device.strip()[:200])
 
 
 @router.get("/incidents/{incident_id}")
@@ -165,9 +167,9 @@ def remove_fact(fact_id: int, request: Request, user: User = Depends(need_abilit
 
 
 @router.get("/sweeps")
-def get_sweeps(request: Request, device: str | None = None, show: str = "all", _: User = Depends(need_page("sweeps")),
+def get_sweeps(request: Request, device: str | None = None, show: str = "all", page: int = 1, _: User = Depends(need_page("sweeps")),
                conn: psycopg.Connection = Depends(db)):
-    return views.sweeps_list(conn, _instance(request), _now(), device or None, show=show)
+    return views.sweeps_list(conn, _instance(request), _now(), device or None, show=show, page=page)
 
 
 @router.get("/sweeps/{run_id}")

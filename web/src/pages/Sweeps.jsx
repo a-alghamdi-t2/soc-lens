@@ -11,6 +11,7 @@ import Memory from '../components/Memory.jsx';
 import Popup from '../components/Popup.jsx';
 import SuggestedActions from '../components/Suggested.jsx';
 import { useData } from '../useData.js';
+import Pager from '../components/Pager.jsx';
 
 const STATUS = { ok: null, running: 'Still running', failed: 'Failed', skipped: 'Skipped' };
 
@@ -95,11 +96,13 @@ export default function Sweeps() {
   const id = params.get('id');
   const show = params.get('show') || 'all';
   const device = params.get('device') || '';
-  const { data, error } = useData(`/sweeps?show=${show}&device=${encodeURIComponent(device)}`, 60);
+  const page = Number(params.get('page')) || 1;
+  const { data, error } = useData(`/sweeps?show=${show}&device=${encodeURIComponent(device)}&page=${page}`, 60);
   const { data: detail, error: detailError, reload } = useData(id ? `/sweeps/${id}` : null);
   const shown = detail && String(detail.id) === id ? detail : null;
   const set = (change) => {
     const next = new URLSearchParams(params);
+    if (!('page' in change) && !('id' in change && Object.keys(change).length === 1)) next.delete('page'); // a new filter starts at page 1
     Object.entries(change).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
     setParams(next, { replace: true });
   };
@@ -156,6 +159,7 @@ export default function Sweeps() {
               </tbody>
             </table>
           )}
+          {data && <Pager page={data.page} size={data.size} total={data.total} count={items.length} onPage={(n) => { set({ page: String(n) }); window.scrollTo({ top: 0 }); }} />}
       </section>
       {id && <Detail id={id} s={shown} error={detailError} onChanged={reload} onClose={() => open(null)} />}
     </>

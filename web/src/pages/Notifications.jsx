@@ -7,6 +7,7 @@ import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import Popup from '../components/Popup.jsx';
 import { useData } from '../useData.js';
+import Pager from '../components/Pager.jsx';
 import { toast } from '../components/Toast.jsx';
 
 // What soc-lens's own rules find (e.g. failed updates). No agent review, no emails: someone marks them handled.
@@ -71,10 +72,13 @@ export default function Notifications() {
   const status = params.get('status') || 'new';
   const id = params.get('id');
   const [q, setQ] = useState(params.get('q') || '');
-  const { data, error, reload } = useData(`/notifications?status=${status}&q=${encodeURIComponent(params.get('q') || '')}`, 60);
+  const page = Number(params.get('page')) || 1;
+  const { data, error, reload } = useData(`/notifications?status=${status}&q=${encodeURIComponent(params.get('q') || '')}&page=${page}`, 60);
+  useEffect(() => { if (data) refreshCounts(); }, [data]); // the menu number follows what this page just loaded
 
   const set = (changes) => {
     const next = new URLSearchParams(params);
+    if (!('page' in changes) && !('id' in changes && Object.keys(changes).length === 1)) next.delete('page'); // a new filter starts at page 1
     Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
     setParams(next, { replace: true });
   };
@@ -128,6 +132,7 @@ export default function Notifications() {
               </tbody>
             </table>
           )}
+          {data && <Pager page={data.page} size={data.size} total={data.total} count={data.items.length} onPage={(n) => { set({ page: String(n) }); window.scrollTo({ top: 0 }); }} />}
       </section>
       {id && <Detail id={id} onChanged={reload} onClose={() => set({ id: null })} />}
     </>

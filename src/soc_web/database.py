@@ -4,9 +4,10 @@ Every query gets its own short connection, so nothing it does can stay behind in
 - the transaction is READ ONLY (PostgreSQL refuses INSERT, UPDATE, DELETE, CREATE, DROP, ...);
 - only one statement that returns rows (SELECT / WITH / VALUES / TABLE). It is sent as a prepared
   statement inside `SELECT * FROM (...) LIMIT`, so a second statement after ";" cannot run;
-- statement_timeout stops it after QUERY_SECONDS, and at most MAX_ROWS rows come back;
+- statement_timeout stops it after QUERY_SECONDS; results come PAGE_SIZE rows at a time (12/10), and a CSV
+  download takes up to EXPORT_ROWS;
 - the transaction is always rolled back, then the connection is closed.
-Queries typed in the SQL box are written to the Change log (key "database:query").
+Queries typed in the SQL box are written to the Change log (key "database:query"), once: not for every page.
 """
 
 import re
@@ -22,8 +23,9 @@ from psycopg import sql
 from .users import UserError, log_change
 
 QUERY_SECONDS = 10
-MAX_ROWS = 500
-PREVIEW_ROWS = 50
+COUNT_SECONDS = 3  # counting all rows is a nicety: if it is slow, the page shows "more" instead of a total
+PAGE_SIZE = 50
+EXPORT_ROWS = 10_000
 MAX_SQL = 20_000
 MAX_CELL = 5_000  # characters of one value sent to the browser
 
@@ -55,17 +57,32 @@ def _cell(v: Any) -> Any:
     return text if len(text) <= MAX_CELL else text[:MAX_CELL] + "…"
 
 
-def _read_only(db_url: str, query: sql.Composable | str, limit: int) -> dict[str, Any]:
+def _read_only(db_url: str, query: sql.Composable | str, limit: int, offset: int = 0,
+               count: bool = True) -> dict[str, Any]:
+    """Run `query` (one statement returning rows) read-only and return one page of it, with the total if it is quick."""
+    paged = sql.SQL("SELECT * FROM (\n{}\n) AS soc_lens_query LIMIT {} OFFSET {}").format(
+        sql.SQL(query) if isinstance(query, str) else query, sql.Literal(limit + 1), sql.Literal(offset))
+    counted = sql.SQL("SELECT count(*) FROM (\n{}\n) AS soc_lens_query").format(
+        sql.SQL(query) if isinstance(query, str) else query)
     started = time.monotonic()
+    total = None
     conn = psycopg.connect(db_url, autocommit=False)
     try:
         conn.read_only = True  # the next BEGIN is BEGIN READ ONLY
         with conn.cursor() as cur:
             cur.execute(f"SET LOCAL statement_timeout = {QUERY_SECONDS * 1000}")
             cur.execute("SELECT 1")  # after a first query the transaction can no longer become read-write
-            cur.execute(query, prepare=True)
+            cur.execute(paged, prepare=True)
             columns = [d.name for d in cur.description] if cur.description else []
-            rows = cur.fetchmany(limit + 1)
+            rows = cur.fetchall()
+            if count:
+                try:
+                    with conn.transaction():  # a savepoint: a slow count must not spoil the rows already read
+                        cur.execute(f"SET LOCAL statement_timeout = {COUNT_SECONDS * 1000}")
+                        cur.execute(counted, prepare=True)
+                        total = cur.fetchone()[0]
+                except psycopg.Error:
+                    total = None
     except psycopg.errors.QueryCanceled:
         raise UserError(f"The query took longer than {QUERY_SECONDS} seconds and was stopped.") from None
     except psycopg.Error as exc:
@@ -79,11 +96,11 @@ def _read_only(db_url: str, query: sql.Composable | str, limit: int) -> dict[str
         finally:
             conn.close()
     return {"columns": columns, "rows": [[_cell(v) for v in r] for r in rows[:limit]],
-            "truncated": len(rows) > limit, "ms": round((time.monotonic() - started) * 1000)}
+            "more": len(rows) > limit, "total": total, "offset": offset,
+            "ms": round((time.monotonic() - started) * 1000)}
 
 
-def run_query(conn: psycopg.Connection, db_url: str, text: str, by: str) -> dict[str, Any]:
-    """Run one read-only statement from the SQL box and log it (also when it fails)."""
+def _clean(text: str) -> str:
     text = (text or "").strip().rstrip(";").strip()
     if not text:
         raise UserError("Type a query first.")
@@ -91,13 +108,27 @@ def run_query(conn: psycopg.Connection, db_url: str, text: str, by: str) -> dict
         raise UserError(f"The query is too long (over {MAX_SQL:,} characters).")
     if _first_word(text) not in _STARTS:
         raise UserError("Only queries that return rows can run here: SELECT, WITH, VALUES or TABLE.")
-    wrapped = f"SELECT * FROM (\n{text}\n) AS soc_lens_query LIMIT {MAX_ROWS + 1}"
+    return text
+
+
+def run_query(conn: psycopg.Connection, db_url: str, text: str, by: str, page: int = 1,
+              export: bool = False) -> dict[str, Any]:
+    """One page (50 rows) of a read-only statement from the SQL box, or up to EXPORT_ROWS for a CSV download.
+    The first page is logged (also when it fails); later pages and downloads are not."""
+    text = _clean(text)
+    log = page <= 1 and not export
     try:
-        result = _read_only(db_url, wrapped, MAX_ROWS)
+        if export:
+            result = _read_only(db_url, text, EXPORT_ROWS, count=False)
+        else:
+            result = _read_only(db_url, text, PAGE_SIZE, (max(1, page) - 1) * PAGE_SIZE)
     except UserError as exc:
-        log_change(conn, "database:query", None, {"sql": text, "error": str(exc)[:300]}, by)
+        if log:
+            log_change(conn, "database:query", None, {"sql": text, "error": str(exc)[:300]}, by)
         raise
-    log_change(conn, "database:query", None, {"sql": text, "rows": len(result["rows"])}, by)
+    if log:
+        log_change(conn, "database:query", None,
+                   {"sql": text, "rows": result["total"] if result["total"] is not None else len(result["rows"])}, by)
     return result
 
 
@@ -111,16 +142,16 @@ def tables(conn: psycopg.Connection) -> list[dict[str, Any]]:
     return [{"name": r[0], "rows": r[1]} for r in rows]
 
 
-def table(conn: psycopg.Connection, db_url: str, name: str) -> dict[str, Any]:
-    """One table: its columns, and its newest PREVIEW_ROWS rows (ordered by the first column)."""
+def table(conn: psycopg.Connection, db_url: str, name: str, page: int = 1) -> dict[str, Any]:
+    """One table: its columns, and one page of its rows, newest first (ordered by the first column)."""
     if name not in {t["name"] for t in tables(conn)}:
         raise UserError("No such table.")
     columns = conn.execute(
         "SELECT column_name, data_type, is_nullable = 'YES', column_default FROM information_schema.columns "
         "WHERE table_schema = 'public' AND table_name = %s ORDER BY ordinal_position", (name,)).fetchall()
-    preview = _read_only(db_url, sql.SQL("SELECT * FROM {} ORDER BY 1 DESC LIMIT {}").format(
-        sql.Identifier(name), sql.Literal(PREVIEW_ROWS)), PREVIEW_ROWS)
+    rows = _read_only(db_url, sql.SQL("SELECT * FROM {} ORDER BY 1 DESC").format(sql.Identifier(name)),
+                      PAGE_SIZE, (max(1, page) - 1) * PAGE_SIZE)
     return {"name": name,
             "columns": [{"name": c[0], "type": c[1], "nullable": c[2], "default": c[3]} for c in columns],
-            "preview": preview,
-            "sql": f'SELECT * FROM {name} ORDER BY 1 DESC LIMIT {PREVIEW_ROWS}'}
+            "preview": rows,
+            "sql": f"SELECT * FROM {name} ORDER BY 1 DESC"}

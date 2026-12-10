@@ -24,7 +24,8 @@ def test_select_runs_and_is_logged(site):
     r = q(admin, "SELECT id, email FROM users ORDER BY id;")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["columns"] == ["id", "email"] and body["rows"][0][1] == ADMIN and body["truncated"] is False
+    assert body["columns"] == ["id", "email"] and body["rows"][0][1] == ADMIN and body["more"] is False
+    assert body["total"] == 1
     log = admin.get("/api/changelog?kind=database").json()["items"]
     assert log[0]["key"] == "database:query" and log[0]["new_value"]["sql"] == "SELECT id, email FROM users ORDER BY id"
     assert log[0]["new_value"]["rows"] == 1 and log[0]["changed_by"] == ADMIN
@@ -56,10 +57,17 @@ def test_nothing_can_be_changed(site, db_url):
     assert q(admin, "SELECT 1; SELECT 2").json()["detail"].startswith("Run one statement at a time")
 
 
-def test_limits(site, monkeypatch):
+def test_pages_export_and_timeout(site, monkeypatch):
     app, admin, ids = site
-    body = q(admin, "SELECT g FROM generate_series(1, 600) g").json()
-    assert len(body["rows"]) == database.MAX_ROWS and body["truncated"] is True
+    text = "SELECT g FROM generate_series(1, 120) g ORDER BY g"
+    first = q(admin, text).json()
+    assert [r[0] for r in first["rows"]] == list(range(1, 51)) and first["more"] and first["total"] == 120
+    third = admin.post("/api/database/query", json={"sql": text, "page": 3}).json()
+    assert [r[0] for r in third["rows"]] == list(range(101, 121)) and not third["more"]
+    export = admin.post("/api/database/query", json={"sql": text, "export": True}).json()
+    assert len(export["rows"]) == 120
+    logged = [x for x in admin.get("/api/changelog?kind=database").json()["items"] if x["new_value"]["sql"] == text]
+    assert len(logged) == 1 and logged[0]["new_value"]["rows"] == 120  # page 3 and the download are not logged again
     monkeypatch.setattr(database, "QUERY_SECONDS", 1)
     r = q(admin, "SELECT pg_sleep(3)")
     assert r.status_code == 400 and "longer than 1 seconds" in r.json()["detail"]
@@ -72,7 +80,9 @@ def test_tables_and_one_table(site):
     assert {"events", "users", "incidents"} <= set(names)
     t = admin.get("/api/database/tables/users").json()
     assert "email" in [c["name"] for c in t["columns"]] and t["preview"]["rows"]
-    assert t["sql"].startswith("SELECT * FROM users")
+    assert t["sql"].startswith("SELECT * FROM users") and t["preview"]["total"] == len(t["preview"]["rows"])
+    events = admin.get("/api/database/tables/events?page=2").json()["preview"]
+    assert events["offset"] == 50
     assert admin.get('/api/database/tables/users" ; DROP TABLE users; --').status_code in (400, 404)
     assert not admin.get("/api/changelog?kind=database").json()["items"]  # browsing is not logged
 
@@ -98,3 +108,32 @@ def test_migration_keeps_what_people_could_do(db_url):
                                              "settings_agent", "settings_actions", "settings_notifications",
                                              "device_memory", "request_actions"}
     assert rows["plain@example.com"] == []
+
+
+SHORT_TITLES = Path(__file__).resolve().parents[2] / "migrations" / "0003.short-incident-titles.sql"
+
+
+def test_migration_shortens_old_titles(db_url):
+    cert = ("The application established a connection to a website with an untrusted certificate: Event type: The application "
+            "established a connection to a website with an untrusted certificate\r\nComponent: Protection\r\nServer address: "
+            "relay-4757ad50.net.anydesk.com\r\nName: AnyDesk.exe\r\nProcess ID: 4748\r\nCertificate verification status: "
+            "Invalid certificate name (PC-1)")
+    ksn = ("KSN servers unavailable: Event type: KSN servers unavailable\r\nName: avp.exe\r\nComponent: Protection\r\n"
+           "Additional: Configuration issue: No network connection (PC-2)")
+    olds = {cert: "The application established a connection to a website with an untrusted certificate on PC-1 · "
+                  "relay-4757ad50.net.anydesk.com",
+            ksn: "KSN servers unavailable on PC-2 · Configuration issue: No network connection",
+            "KSN servers unavailable: 2 notices (PC-3)": "KSN servers unavailable on PC-3 · 2 notices",
+            "KSC status Critical: Protection is disabled; Security application is not running (PC-4)":
+                "KSC status Critical on PC-4: Protection is disabled; Security application is not running",
+            "Already short on PC-5": "Already short on PC-5"}
+    with connect(db_url) as c:
+        c.autocommit = True
+        for title in olds:
+            c.execute("INSERT INTO incidents (source, source_instance, rule_id, group_key, entry_point, title, first_seen, "
+                      "last_seen) VALUES ('kaspersky', 'x', 'vendor_critical', 'k', 'C', %s, now(), now())", (title,))
+        c.execute("INSERT INTO incidents (source, source_instance, rule_id, group_key, entry_point, title, first_seen, "
+                  "last_seen) VALUES ('kaspersky', 'x', 'threat', 'k', 'B', %s, now(), now())", (ksn,))
+        c.execute(SHORT_TITLES.read_text().replace("-- depends:", "--"))
+        got = [r[0] for r in c.execute("SELECT title FROM incidents WHERE source_instance = 'x' ORDER BY id")]
+    assert got == [*olds.values(), ksn]  # other rules are left alone
