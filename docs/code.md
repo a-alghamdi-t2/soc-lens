@@ -13,7 +13,7 @@ One loop, `python -m source_kaspersky.collect --every 60 --agent --actions`, eve
 
 1. **Collect:** ask KSC for new events (and devices every 15 min), save them. *(batch 2)*
 2. **Group:** put the new events into incidents. *(batch 3)*
-3. **Agent:** review new or changed incidents; every 10 min, sweep devices' new events. *(batch 5)*
+3. **Agent:** review new or changed incidents (sweeps were removed on 12/10).
 4. **Actions:** follow approved scans or updates, then clean up. *(batch 7)*
 
 Health (batch 4) is computed when someone asks (scripts, agent, chat). The chat (batch 6) is a separate window.
@@ -75,14 +75,14 @@ Script: `health.py` (each device's score and failed checks).
 
 | File | What it does |
 |---|---|
-| `soc_core/agent_settings.py` | `AgentSettings`: batch size, sweep interval, severity that opens an incident, ignored login accounts, fact expiry, tool-call limits, retries, runs per cycle, time zone. `load_` / `save_agent_settings` |
+| `soc_core/agent_settings.py` | `AgentSettings`: fact expiry, approval of memory changes, tool-call limits, retries, runs per cycle, time zone. `load_` / `save_agent_settings` |
 | `soc_core/memory.py` | Laptop memory. `active_facts`, `add_fact`, `change_fact`, `retire_fact` (each writes history); `analyst_update` (analysts only: lasting, lock). The agent can't touch locked facts |
 | `soc_core/llm.py` | Talking to the model. `GroqModel.chat` (sends the conversation and tools; waits and retries when Groq says "wait"; sets the output limit). `ScriptedModel` (fake for tests). `ChatResponse`, `ToolCall`, `ssl_context` (trusted certificates) |
-| `source_kaspersky/agent_context.py` | What the agent is given. `select_sweep_batch` (a device's next events), `select_incident_events`, `open_incidents`, `counters`. `fold` (identical events → one line), `event_json` / `render_events` (each event as one JSON line; `text_details`, `_without_repeats`). `AgentContext.render` (header with device state + NOT REPORTING line, open incidents, memory, events). `build_context`, `context_for_incident`, `context_for_device` |
+| `source_kaspersky/agent_context.py` | What the agent is given. `select_incident_events`, `open_incidents`, `counters`. `fold` (identical events → one line), `event_json` / `render_events` (each event as one JSON line; `text_details`, `_without_repeats`). `AgentContext.render` (header with device state + NOT REPORTING line, open incidents, memory, events). `build_context`, `context_for_incident` |
 | `source_kaspersky/field_guide.py` | What event fields mean (our JSON keys and Kaspersky's detail labels), shared by both agents' instructions; `own_action_sql` labels events of soc-lens's own KSC tasks (`from_soc_lens`) |
 | `source_kaspersky/agent_tools.py` | The agent's six read-only tools: `get_events`, `get_event_raw`, `get_device`, `get_incidents`, `find_related`, `get_fleet_stats`. `Tool.schema` (the description sent to the model), `run_tool` (runs one; errors come back as text). `_device` finds a device by name or id, never guessing |
-| `source_kaspersky/agent.py` | One run. The answer shapes (`IncidentVerdict`; `SweepAnswer` with `Finding`s). The instructions (`incident_prompt`, `sweep_prompt`, built on `_base`). `run_agent`: saves a run row, loops model ↔ tools (up to the limit), then `parse_answer` + `check_answer` (shape, event IDs, links, memory), one repair try, and `_save` in one transaction (verdict or findings, memory changes, pending action requests, the caller's step) |
-| `source_kaspersky/agent_loop.py` | The agent on its own. `agent_step`: incident queue (`incidents_to_review`), then sweep (`devices_with_new_events` up to the grouping bookmark; new devices start from now; `sweep_device` batch by batch, moving the review bookmark with each saved answer). `open_finding_incidents` (findings at 2+ → incidents). `_may_try` (retry after 30 min, stop after 3 failures) |
+| `source_kaspersky/agent.py` | One run. The answer (`IncidentVerdict`). The instructions (`incident_prompt`, built on `_base`). `run_agent`: saves a run row, loops model ↔ tools (up to the limit), then `parse_answer` + `check_answer` (shape, event IDs, links, memory), one repair try, and `_save` in one transaction (verdict, looks-resolved suggestions, memory changes, a pending action request, the caller's step) |
+| `source_kaspersky/agent_loop.py` | The agent on its own. `agent_step`: the incident queue (`incidents_to_review`), up to the runs-per-cycle cap. `_may_try` (retry after 30 min, stop after 3 failures) |
 
 Scripts: `agent_context.py` (print exactly what the agent sees), `agent_tool.py` (call one tool by hand), `agent_run.py` (one run by hand), `agent_history.py` (review a device's older events), `facts.py` (list or retire facts).
 
@@ -92,7 +92,7 @@ Scripts: `agent_context.py` (print exactly what the agent sees), `agent_tool.py`
 
 | File | What it does |
 |---|---|
-| `source_kaspersky/chat.py` | `chat_turn`: answers one question (model ↔ tools), keeps the conversation in memory, writes nothing. Tools: the agent's six plus `search_devices`, `search_events`, `list_incidents`, `get_incident`, `list_sweeps`, `get_health_summary`. `chat_prompt`: its instructions |
+| `source_kaspersky/chat.py` | `chat_turn`: answers one question (model ↔ tools), keeps the conversation in memory, writes nothing. Tools: the agent's six plus `search_devices`, `search_events`, `list_incidents`, `get_incident`, `get_health_summary`. `chat_prompt`: its instructions |
 
 Script: `chat.py` (the terminal chat).
 

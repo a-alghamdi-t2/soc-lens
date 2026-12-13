@@ -15,7 +15,7 @@ from source_kaspersky.actions import (
     load_prefix, reject, request_action, save_prefix, set_template, start_action, sync_templates, templates,
 )
 from source_kaspersky.agent import run_agent
-from source_kaspersky.agent_context import context_for_device, context_for_incident
+from source_kaspersky.agent_context import context_for_incident
 from source_kaspersky.collector import collect_once
 from source_kaspersky.fake import FakeKsc
 from source_kaspersky.rules import KasperskyRules
@@ -260,17 +260,6 @@ def test_agent_suggestions_become_pending_requests(lab):
         == "soc-lens: Full scan"  # saved with KSC's spelling
     run_agent(lab, ScriptedModel([ChatResponse(json.dumps(verdict))]), "lab", ctx, AgentSettings(), LAB_NOW)
     assert lab.execute("SELECT count(*) FROM actions").fetchone()[0] == 1  # still open: not asked again
-
-    sweep = context_for_device(lab, "lab", "LAB-PC01", AgentSettings(), LAB_NOW, after=0)
-    new_event = next(e["id"] for e in sweep.events if not e["incident_ids"])
-    answer = {"summary": "x", "findings": [{"severity": 2, "title": "Databases out of date", "summary": "y",
-              "timeline": [{"time": "2026-11-24 19:00:01", "what": "z", "event_ids": [new_event]}],
-              "recommended_action": "soc-lens: Update databases", "links": []}]}
-    r = run_agent(lab, ScriptedModel([ChatResponse(json.dumps(answer))]), "lab", sweep, AgentSettings(), LAB_NOW)
-    assert r.status == "ok"
-    rows = lab.execute("SELECT template_task_id, reason, finding_id FROM actions ORDER BY id").fetchall()
-    finding = lab.execute("SELECT id FROM sweep_findings WHERE run_id = %s", (r.run_id,)).fetchone()[0]
-    assert rows[1] == (UPDATE, "Suggested by the agent: Databases out of date", finding)
 
 
 @needs_db

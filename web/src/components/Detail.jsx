@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ACTION_LABEL } from '../api.js';
-import { ASev } from './Bits.jsx';
 import Icon from './Icon.jsx';
 
 // Calm pieces for the pop-ups (12/05): long parts are folded until asked for.
@@ -40,23 +39,4 @@ export function Steps({ timeline }) {
 export function Rec({ value }) {
   if (!value || value === 'none') return null;
   return <span className="rec-chip"><Icon name="arrow" size={12} />{ACTION_LABEL[value] || value}</span>;
-}
-
-// One agent finding: severity and title on one line, two lines of summary, the rest folded.
-export function FindingCard({ f, meta, children, hideRec = false }) {
-  return (
-    <article className="finding">
-      <div className="finding-top">
-        <ASev value={f.severity} short />
-        <b>{f.title}</b>
-      </div>
-      <Clamp text={f.summary} />
-      <div className="finding-foot">
-        {!hideRec && <Rec value={f.recommended_action} />}
-        {meta}
-      </div>
-      {f.timeline?.length > 0 && <Fold label="Timeline" count={f.timeline.length}><Steps timeline={f.timeline} /></Fold>}
-      {children}
-    </article>
-  );
 }

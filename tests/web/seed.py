@@ -1,5 +1,5 @@
-"""Made-up lab data for the web tests (two devices, a week of events, incidents of all three kinds,
-sweeps with findings, a review, an action). Times are relative to `now`."""
+"""Made-up lab data for the web tests (two devices, a week of events, Kaspersky and rule incidents,
+two agent reviews, a "looks resolved", a memory change waiting, an action). Times are relative to `now`."""
 
 from datetime import datetime, timedelta
 
@@ -52,21 +52,14 @@ def seed(conn, now: datetime) -> dict:
     closed = incident("B", "update_failed", "Update failed on KSC-SRV", 2, None, SRV, "KSC-SRV", ids[9:10],
                       status="closed", hours=100)
 
-    def run(dev, trigger, summary=None, incident_id=None, hours=1, events=5):
+    def run(dev, incident_id, hours=1, events=5):
         return conn.execute(
-            "INSERT INTO agent_runs (source, source_instance, device_id, trigger, incident_id, event_count, status, summary, "
-            "started_at, finished_at) VALUES ('kaspersky', %s, %s, %s, %s, %s, 'ok', %s, %s, %s) RETURNING id",
-            (INSTANCE, dev, trigger, incident_id, events, summary, h(hours), h(hours - 0.01))).fetchone()[0]
+            "INSERT INTO agent_runs (source, source_instance, device_id, trigger, incident_id, event_count, status, "
+            "started_at, finished_at) VALUES ('kaspersky', %s, %s, 'incident', %s, %s, 'ok', %s, %s) RETURNING id",
+            (INSTANCE, dev, incident_id, events, h(hours), h(hours - 0.01))).fetchone()[0]
 
-    sweep = run(PC, "sweep", "Kaspersky Security Network is not accepted on this device.", hours=0.5, events=9)
-    quiet = run(SRV, "sweep", "Routine task events only.", hours=0.4, events=3)
-    agent = incident("A", "agent_finding", "KSN participation disabled on LAB-PC01", 2, 2, PC, "LAB-PC01", ids[1:2],
-                     details={"summary": "Cloud reputation checks are off.", "recommended_action": "check_with_it",
-                              "run_id": sweep}, hours=0.5)
-    conn.execute("INSERT INTO sweep_findings (run_id, device_id, seq, severity, title, summary, recommended_action, incident_id) "
-                 "VALUES (%s, %s, 1, 2, 'KSN participation disabled', 'Cloud reputation checks are off.', 'check_with_it', %s)",
-                 (sweep, PC, agent))
-    review = run(PC, "incident", incident_id=threat, hours=14)
+    review = run(PC, threat, hours=14)
+    later = run(PC, rule, hours=0.5, events=2)  # the review that says the failed update looks resolved
     conn.execute("INSERT INTO verdicts (run_id, incident_id, device_id, severity, summary, timeline, recommended_action) "
                  "VALUES (%s, %s, %s, 3, 'The test file was found and deleted.', %s, 'soc-lens: Full scan')",
                  (review, threat, PC, Jsonb([{"time": "11:12", "what": "Detected and deleted", "event_ids": ids[3:5]}])))
@@ -81,11 +74,11 @@ def seed(conn, now: datetime) -> dict:
                  (INSTANCE, PC))
     suggestion = conn.execute(
         "INSERT INTO resolve_suggestions (run_id, incident_id, device_id, reason, event_ids) VALUES (%s, %s, %s, "
-        "'The next update succeeded.', %s) RETURNING id", (sweep, rule, PC, ids[8:9])).fetchone()[0]
+        "'The next update succeeded.', %s) RETURNING id", (later, rule, PC, ids[8:9])).fetchone()[0]
     proposal = conn.execute(
         "INSERT INTO fact_proposals (source, source_instance, device_id, run_id, action, text, reason, source_event_ids) "
         "VALUES ('kaspersky', %s, %s, %s, 'add', 'Updates fail when it is off the office network.', 'Seen twice', %s) "
-        "RETURNING id", (INSTANCE, PC, sweep, ids[6:8])).fetchone()[0]
+        "RETURNING id", (INSTANCE, PC, later, ids[6:8])).fetchone()[0]
     note = conn.execute(
         "INSERT INTO rule_notifications (source, source_instance, rule_id, group_key, title, vendor_severity, device_ids, "
         "device_names, first_seen, last_seen, event_count) VALUES ('kaspersky', %s, 'update_failed', %s, "
@@ -93,5 +86,5 @@ def seed(conn, now: datetime) -> dict:
         "now() - interval '2 hours', 2) RETURNING id", (INSTANCE, PC, [PC], ["LAB-PC01"])).fetchone()[0]
     for e in ids[10:12]:
         conn.execute("INSERT INTO notification_events (notification_id, event_id) VALUES (%s, %s)", (note, e))
-    return {"threat": threat, "rule": rule, "closed": closed, "agent": agent, "sweep": sweep, "quiet": quiet,
+    return {"threat": threat, "rule": rule, "closed": closed, "review": review, "later": later,
             "suggestion": suggestion, "proposal": proposal, "notification": note}

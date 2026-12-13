@@ -18,7 +18,7 @@ from source_kaspersky.rules import KasperskyRules
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
 NOW = datetime(2026, 11, 26, 13, 0, tzinfo=timezone.utc)
-TABLES = ["events", "devices", "incidents", "incident_events", "agent_runs", "verdicts", "sweep_findings",
+TABLES = ["events", "devices", "incidents", "incident_events", "agent_runs", "verdicts",
           "tool_calls", "device_facts", "settings"]
 
 
@@ -70,8 +70,8 @@ def test_incidents_list_and_one_in_full(env):
     assert not ok and "No incident 999" in text
 
 
-def test_sweeps_and_health_summary(env):
-    assert "Sweeps: 0 found" in call(env, "list_sweeps")
+def test_health_summary(env):
+    assert "list_sweeps" not in CHAT_TOOLS  # went with the sweeps (12/10)
     summary = call(env, "get_health_summary")
     assert "Devices: 2" in summary and "Kaspersky app installed: 1 failing (KSC-SRV)" in summary
     assert "Open incidents: 6 | not reviewed by the agent: 6" in summary
@@ -124,7 +124,7 @@ def test_small_talk_and_the_rules_are_in_the_instructions():
     text = chat_prompt(AgentSettings(), NOW)
     for line in ("Greetings, thanks and small talk need no tools", "write its number and whose it is",
                  "never more (\"all events\") than you searched", "check its dates and whether later events show it was resolved",
-                 "Causes come before their effects", "Write incidents as INC-12, sweeps as RUN-90 and events as \"event 2638\"",
+                 "Causes come before their effects", "Write incidents as INC-12 and events as \"event 2638\"",
                  "an analyst does that on the Actions or Incidents page",
                  # 12/06 test round
                  "always need a fresh look at the latest events", "never \"the cause\" or \"the root cause\"",

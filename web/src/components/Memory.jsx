@@ -4,7 +4,7 @@ import { useAuth } from '../auth.jsx';
 import Icon from './Icon.jsx';
 import { toast } from './Toast.jsx';
 
-// A device's memory, on the device page and beside a sweep's findings:
+// A device's memory, on the device page:
 // the agent's suggested changes (approve, edit then approve, reject) and the saved facts (edit, lock, delete).
 // Changing anything needs "Change settings".
 
@@ -118,18 +118,16 @@ function SavedFact({ f, canEdit, onChanged }) {
   );
 }
 
-// `memory`: { facts, proposals, suggested? }. With `suggested` (a sweep), the first part is what that sweep suggested.
+// `memory`: { facts, proposals }: the agent's changes waiting for a person, then what is saved.
 export default function Memory({ memory, onChanged }) {
   const { user } = useAuth();
   const canEdit = hasAbility(user, 'device_memory');
-  const sweep = Array.isArray(memory.suggested);
-  const first = sweep ? memory.suggested : memory.proposals;
+  const first = memory.proposals;
   return (
     <div className="facts">
-      {(first.length > 0 || sweep) && (
+      {first.length > 0 && (
         <>
-          <div className="sub-head">{sweep ? 'Suggested by this sweep' : 'Waiting for approval'}</div>
-          {first.length === 0 && <p className="hint" style={{ padding: '10px 18px' }}>This sweep suggested no memory changes.</p>}
+          <div className="sub-head">Waiting for approval</div>
           {first.map((p) => <Suggestion key={p.id} p={p} canEdit={canEdit} onChanged={onChanged} />)}
         </>
       )}
@@ -137,7 +135,7 @@ export default function Memory({ memory, onChanged }) {
       {memory.facts.length === 0 && <p className="hint" style={{ padding: '10px 18px' }}>Nothing saved about this device yet.</p>}
       {memory.facts.map((f) => <SavedFact key={`${f.id}-${f.updated_at}`} f={f} canEdit={canEdit} onChanged={onChanged} />)}
       {!canEdit && (first.some((p) => (p.status || 'waiting') === 'waiting') || memory.facts.length > 0) && (
-        <p className="hint" style={{ padding: '10px 18px' }}>Changing memory needs the "Change settings" permission.</p>
+        <p className="hint" style={{ padding: '10px 18px' }}>Changing memory needs the "Edit device memory" permission.</p>
       )}
     </div>
   );

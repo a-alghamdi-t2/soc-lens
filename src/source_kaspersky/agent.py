@@ -1,12 +1,9 @@
 """The investigation agent's run (step 4d; docs/architecture.md, "Agent 1").
 
-Two kinds of run, each with its own instructions and answer (Decided 11/29):
-- **Incident review:** one incident. The answer is one verdict with the agent's own severity for
-  that incident; it is stored in `verdicts` and as the incident's `agent_severity`, next to
-  Kaspersky's severity (incidents have no severity of our own).
-- **Sweep:** one device's batch of new events. The answer is a summary of the batch and a list of
-  findings, each a separate notable thing with its own severity, title and events. Stored in
-  `agent_runs.summary` and `sweep_findings`; in 4e a finding at or above the setting opens an incident.
+One kind of run: an **incident review** (sweeps were removed on 12/10, batch 4). The answer is one
+verdict with the agent's own severity for that incident; it is stored in `verdicts` and as the
+incident's `agent_severity`, next to Kaspersky's severity. It can also say an open incident looks
+resolved, and propose changes to the device's memory.
 
 One run:
 1. A row in agent_runs (status running) is saved first, so even a crash leaves a trace.
@@ -17,8 +14,7 @@ One run:
    changes only on this device's unlocked facts, ...). If something is wrong, the model is told
    exactly what and gets one more try.
 4. A good answer is saved in ONE transaction: the answer, the memory changes, the run's status, and
-   whatever the caller adds (4e: moving the review bookmark, opening incidents). A rejected or
-   failed run saves nothing but its own status and error.
+   whatever the caller adds. A rejected or failed run saves nothing but its own status and error.
 """
 
 import json
@@ -43,7 +39,7 @@ REPAIR_TRIES = 1  # a rejected answer gets this many more tries, with the reason
 TEXT_ACTIONS = ("none", "contact_user", "check_with_it")  # advice only; any other value names a template
 
 
-# ---------- the two answers ----------
+# ---------- the answer ----------
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -84,23 +80,7 @@ class IncidentVerdict(_Strict):
     memory_changes: list[MemoryChange] = Field(default_factory=list)
 
 
-class Finding(_Strict):
-    severity: int = Field(ge=1, le=4)
-    title: str
-    summary: str
-    timeline: list[TimelineItem]
-    recommended_action: str
-    links: list[Link] = Field(default_factory=list)
-
-
-class SweepAnswer(_Strict):
-    summary: str
-    findings: list[Finding]
-    resolves: list[Resolve] = Field(default_factory=list)
-    memory_changes: list[MemoryChange] = Field(default_factory=list)
-
-
-Answer = IncidentVerdict | SweepAnswer
+Answer = IncidentVerdict
 
 _TIMELINE = """[
     {"time": "2026-01-15 09:30:00", "what": "What happened, in plain words", "event_ids": [101]},
@@ -120,22 +100,6 @@ INCIDENT_EXAMPLE = f"""{{
   "resolves": [{{"incident_id": 7, "reason": "Which later event shows it is no longer a problem", "event_ids": [104]}}],
   "memory_changes": {_MEMORY}
 }}"""
-SWEEP_EXAMPLE = f"""{{
-  "summary": "One or two sentences on the whole batch: what was routine, and what stood out.",
-  "findings": [
-    {{
-      "severity": 2,
-      "title": "Short title: what, and on which device",
-      "summary": "What this finding is, why this severity, what to do.",
-      "timeline": {_TIMELINE},
-      "recommended_action": "check_with_it",
-      "links": [{{"incident_id": 7, "reason": "Why they are related"}}]
-    }}
-  ],
-  "resolves": [{{"incident_id": 7, "reason": "Which event shows it is no longer a problem", "event_ids": [104]}}],
-  "memory_changes": {_MEMORY}
-}}"""
-
 
 # ---------- instructions ----------
 
@@ -206,23 +170,12 @@ Answer exactly in this shape:
 {INCIDENT_EXAMPLE}"""
 
 
-def sweep_prompt(settings: AgentSettings, actions: list[dict[str, Any]] = ()) -> str:
-    return _base(settings, list(actions)) + f"""
-
-## This review: a device's new events (a sweep)
-List each separate notable thing as its own finding, with its own severity, title, summary, timeline and recommended action. Unrelated things are separate findings; one thing seen in several events is one finding. Routine activity is not a finding. Good news is not a finding: a problem that went away goes in "resolves" or in the summary, never in "findings". If nothing stands out, "findings" is [] and the summary says so. Events marked "in_incident" are already handled in that incident: use them as context, and don't make a finding of them alone (each finding must cite at least one event of this batch that is not in an incident). A finding at or above severity {settings.incident_min_severity} opens an incident.
-Answer exactly in this shape:
-{SWEEP_EXAMPLE}"""
-
-
-def task_message(ctx: AgentContext, incident: dict[str, Any] | None) -> str:
-    if incident:
-        times = [t for e in ctx.events if (t := e["occurred_at"] or e["registered_at"] or e["collected_at"])]
-        when = (f" Its events are from {ctx.t(min(times))} to {ctx.t(max(times))} ({ctx._age(max(times))})."
-                if times else "")
-        return (f"## Your task\nReview incident #{incident['id']} ({incident['rule_id']}: {incident['title']}).{when} "
-                f"Answer with the JSON object only.")
-    return "## Your task\nReview this device's new events above. Answer with the JSON object only."
+def task_message(ctx: AgentContext, incident: dict[str, Any]) -> str:
+    times = [t for e in ctx.events if (t := e["occurred_at"] or e["registered_at"] or e["collected_at"])]
+    when = (f" Its events are from {ctx.t(min(times))} to {ctx.t(max(times))} ({ctx._age(max(times))})."
+            if times else "")
+    return (f"## Your task\nReview incident #{incident['id']} ({incident['rule_id']}: {incident['title']}).{when} "
+            f"Answer with the JSON object only.")
 
 
 # ---------- checking the answer ----------
@@ -354,26 +307,10 @@ def check_answer(conn: psycopg.Connection, instance: str, ctx: AgentContext, a: 
     actions = list(actions)
     problems = [] if a.summary.strip() else ["summary is empty"]
     cited = {i for m in a.memory_changes for i in m.source_event_ids}
-    if isinstance(a, IncidentVerdict):
-        problems += _check_timeline("", a.timeline, a.severity == 1, "; it can be empty only when severity is 1")
-        problems += _check_links(conn, instance, "", a.links, ctx.incident_id)
-        problems += _check_action("", a.recommended_action, actions)
-        cited |= {i for item in a.timeline for i in item.event_ids}
-    else:
-        new_in_batch = {e["id"] for e in ctx.events if not e.get("incident_ids")}
-        for n, f in enumerate(a.findings):
-            where = f"findings[{n}]."
-            if not f.title.strip():
-                problems.append(f"{where}title is empty")
-            if not f.summary.strip():
-                problems.append(f"{where}summary is empty")
-            problems += _check_timeline(where, f.timeline, may_be_empty=False)
-            problems += _check_links(conn, instance, where, f.links, None)
-            problems += _check_action(where, f.recommended_action, actions)
-            ids = {i for item in f.timeline for i in item.event_ids}
-            if f.timeline and not ids & new_in_batch:
-                problems.append(f"{where}cites no event of this batch that is not already in an incident")
-            cited |= ids
+    problems += _check_timeline("", a.timeline, a.severity == 1, "; it can be empty only when severity is 1")
+    problems += _check_links(conn, instance, "", a.links, ctx.incident_id)
+    problems += _check_action("", a.recommended_action, actions)
+    cited |= {i for item in a.timeline for i in item.event_ids}
     problems += _check_resolves(conn, instance, ctx.device_key, a.resolves)
     cited |= {i for r in a.resolves for i in r.event_ids}
     unknown = cited - _allowed_event_ids(conn, instance, ctx.device_key, ctx.incident_id, cited)
@@ -412,29 +349,19 @@ def _save(conn, instance: str, ctx: AgentContext, run_id: int, a: Answer, settin
           model_name: str, tokens: list[int], also: Callable | None, actions: list[dict[str, Any]] = ()) -> None:
     dump = lambda items: json.dumps([x.model_dump() for x in items])
     with conn.transaction():
-        if isinstance(a, IncidentVerdict):
-            conn.execute(
-                "INSERT INTO verdicts (run_id, incident_id, device_id, severity, summary, timeline, recommended_action, "
-                "links) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (run_id, ctx.incident_id, ctx.device_key, a.severity, a.summary.strip(), dump(a.timeline),
-                 _action_name(a.recommended_action, actions), dump(a.links)))
-            conn.execute("UPDATE incidents SET agent_severity = %s WHERE id = %s", (a.severity, ctx.incident_id))
-        else:
-            conn.execute("UPDATE agent_runs SET summary = %s WHERE id = %s", (a.summary.strip(), run_id))
-            finding_ids = []
-            for seq, f in enumerate(a.findings, 1):
-                finding_ids.append(conn.execute(
-                    "INSERT INTO sweep_findings (run_id, device_id, seq, severity, title, summary, timeline, "
-                    "recommended_action, links) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                    (run_id, ctx.device_key, seq, f.severity, f.title.strip(), f.summary.strip(), dump(f.timeline),
-                     _action_name(f.recommended_action, actions), dump(f.links))).fetchone()[0])
+        conn.execute(
+            "INSERT INTO verdicts (run_id, incident_id, device_id, severity, summary, timeline, recommended_action, "
+            "links) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (run_id, ctx.incident_id, ctx.device_key, a.severity, a.summary.strip(), dump(a.timeline),
+             _action_name(a.recommended_action, actions), dump(a.links)))
+        conn.execute("UPDATE incidents SET agent_severity = %s WHERE id = %s", (a.severity, ctx.incident_id))
         for r in a.resolves:
             conn.execute("INSERT INTO resolve_suggestions (run_id, incident_id, device_id, reason, event_ids) "
                          "VALUES (%s, %s, %s, %s, %s)", (run_id, r.incident_id, ctx.device_key, r.reason.strip(),
                                                          sorted(set(r.event_ids))))
         for m in a.memory_changes:
             reason = f"{m.reason.strip()} (agent run {run_id})"
-            if settings.facts_need_approval:  # waits on the device and sweep pages for a person to decide
+            if settings.facts_need_approval:  # waits on the device page for a person to decide
                 text = (m.text or "").strip() or None
                 if is_repeat(conn, SOURCE, instance, ctx.device_key, m.action, m.fact_id, text):
                     continue
@@ -452,14 +379,11 @@ def _save(conn, instance: str, ctx: AgentContext, run_id: int, a: Answer, settin
                 retire_fact(conn, m.fact_id, reason, m.source_event_ids, AGENT, now)
         # A recommended template becomes a pending request (Decided 11/30, 12/03); a person approves it.
         name = (ctx.device.device_name if ctx.device else None) or ctx.device_key
-        wanted = ([(a.recommended_action, a.summary, ctx.incident_id, None)] if isinstance(a, IncidentVerdict)
-                  else [(f.recommended_action, f.title, None, fid) for f, fid in zip(a.findings, finding_ids)])
-        for recommended, why, incident_id, finding_id in wanted:
-            t = action_template(recommended, actions)
-            if t:
-                request_action(conn, instance, t["task_id"], [(ctx.device_key, name)],
-                               f"Suggested by the agent: {why.strip()}", "agent", agent_run_id=run_id,
-                               incident_id=incident_id, finding_id=finding_id)
+        t = action_template(a.recommended_action, actions)
+        if t:
+            request_action(conn, instance, t["task_id"], [(ctx.device_key, name)],
+                           f"Suggested by the agent: {a.summary.strip()}", "agent", agent_run_id=run_id,
+                           incident_id=ctx.incident_id)
         if also:
             also(conn, run_id, a)
         conn.execute("UPDATE agent_runs SET status = 'ok', model = %s, prompt_tokens = %s, completion_tokens = %s, "
@@ -469,9 +393,8 @@ def _save(conn, instance: str, ctx: AgentContext, run_id: int, a: Answer, settin
 def run_agent(conn: psycopg.Connection, model: ChatModel, instance: str, ctx: AgentContext, settings: AgentSettings,
               now: datetime, also_in_transaction: Callable[[psycopg.Connection, int, Answer], None] | None = None
               ) -> RunResult:
-    """Run the agent once on `ctx` (built by agent_context.build_context): an incident review when the
-    context is for an incident, else a sweep. Commits what the caller left open (reads only) and works
-    in autocommit, so each step is saved as it happens."""
+    """Review one incident (`ctx` from agent_context.context_for_incident). Commits what the caller left open
+    (reads only) and works in autocommit, so each step is saved as it happens."""
     if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
         conn.commit()
     autocommit, conn.autocommit = conn.autocommit, True
@@ -482,11 +405,11 @@ def run_agent(conn: psycopg.Connection, model: ChatModel, instance: str, ctx: Ag
 
 
 def _run(conn, model, instance, ctx, settings, now, also) -> RunResult:
-    incident = None
-    if ctx.incident_id is not None:
-        row = conn.execute("SELECT id, rule_id, title FROM incidents WHERE id = %s", (ctx.incident_id,)).fetchone()
-        incident = dict(zip(("id", "rule_id", "title"), row)) if row else None
-    shape, prompt = (IncidentVerdict, incident_prompt) if ctx.incident_id is not None else (SweepAnswer, sweep_prompt)
+    if ctx.incident_id is None:
+        raise ValueError("the agent reviews incidents only (sweeps were removed on 12/10)")
+    row = conn.execute("SELECT id, rule_id, title FROM incidents WHERE id = %s", (ctx.incident_id,)).fetchone()
+    incident = dict(zip(("id", "rule_id", "title"), row)) if row else {"id": ctx.incident_id, "rule_id": "?", "title": "?"}
+    shape, prompt = IncidentVerdict, incident_prompt
     ids = sorted(ctx.event_ids)
     run_id = conn.execute(
         "INSERT INTO agent_runs (source, source_instance, device_id, trigger, incident_id, first_event_id, last_event_id, "

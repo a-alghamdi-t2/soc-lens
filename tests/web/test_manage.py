@@ -86,8 +86,8 @@ def test_settings_are_checked_before_saving(site, db_url):
     app, admin, ids = site
     s = admin.get("/api/settings").json()
     health = s["health"]["value"]
-    assert len(health["checks"]) == 11 and s["agent"]["value"]["batch_size"] == 50
-    assert s["agent"]["schema"]["batch_size"]["maximum"] == 500
+    assert len(health["checks"]) == 11 and s["agent"]["value"]["max_runs_per_cycle"] == 20
+    assert s["agent"]["schema"]["max_runs_per_cycle"]["minimum"] == 1 and "batch_size" not in s["agent"]["value"]
 
     bad = {"checks": {**health["checks"], "recent_full_scan": {**health["checks"]["recent_full_scan"], "weight": 50}}}
     r = admin.put("/api/settings/health", json=bad)
@@ -99,9 +99,10 @@ def test_settings_are_checked_before_saving(site, db_url):
     assert admin.get("/api/settings").json()["health"]["value"]["checks"]["recent_full_scan"]["params"]["full_scan_max_age_days"] == 14
 
     agent = s["agent"]["value"]
-    assert admin.put("/api/settings/agent", json={**agent, "batch_size": 9999}).status_code == 400
-    r = admin.put("/api/settings/agent", json={**agent, "batch_size": 80, "display_timezone": "Mars/Base"})
-    assert r.json()["agent"]["value"]["batch_size"] == 80 and r.json()["agent"]["value"]["display_timezone"] == "Asia/Riyadh"
+    assert admin.put("/api/settings/agent", json={**agent, "max_runs_per_cycle": 0}).status_code == 400
+    assert admin.put("/api/settings/agent", json={**agent, "batch_size": 80}).status_code == 400  # a sweep setting: gone
+    r = admin.put("/api/settings/agent", json={**agent, "max_runs_per_cycle": 30, "display_timezone": "Mars/Base"})
+    assert r.json()["agent"]["value"]["max_runs_per_cycle"] == 30 and r.json()["agent"]["value"]["display_timezone"] == "Asia/Riyadh"
     assert admin.put("/api/settings/actions", json={"timeout_hours": 12, "cleanup_wait_minutes": 30}).status_code == 200
     assert admin.put("/api/settings/rules", json={}).status_code == 422
 

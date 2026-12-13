@@ -8,11 +8,12 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from soc_core.incidents import group_new_events
-from source_kaspersky.agent_context import select_sweep_batch
 from source_kaspersky.agent_tools import TOOLS, ToolEnv, run_tool, tool_schemas
 from source_kaspersky.collector import collect_once
 from source_kaspersky.fake import FakeKsc
 from source_kaspersky.rules import KasperskyRules
+
+from khelp import device_events
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
 NOW = datetime(2026, 11, 26, 13, 0, tzinfo=timezone.utc)
@@ -109,10 +110,10 @@ def test_errors_come_back_as_text(env):
     assert not ok and "Can't read the time 'yesterday'" in text
 
 
-def test_sweep_batch_marks_events_already_in_incidents(env):
-    batch = select_sweep_batch(env.conn, "lab", LAB_PC01, 0, 500, [])
-    marked = {e["source_event_id"]: e["incident_ids"] for e in batch if e["incident_ids"]}
-    # the failed update (218-220) is in a notification, not an incident: free for the sweep
+def test_events_carry_their_incidents(env):
+    events = device_events(env.conn, "lab", LAB_PC01)
+    marked = {e["source_event_id"]: e["incident_ids"] for e in events if e["incident_ids"]}
+    # the failed update (218-220) is in a notification, not an incident
     assert {84, 249, 250, 251, 252, 293, 294, 295, 296, 450, 451, 452, 453} == set(marked)
 
 

@@ -1,7 +1,7 @@
 """Actions, settings and the change log in the web app (step 8c).
 
 Actions: people request a template (a KSC task, 12/03) for devices; someone with "Approve actions" approves or
-rejects it, on the Actions page or where the agent suggested it (a sweep or an incident). Starting it in KSC
+rejects it, on the Actions page or where the agent suggested it (an incident). Starting it in KSC
 stays with the collector loop (--actions), as in step 7. The template prefix and what the agent may suggest
 are settings.
 Settings: the health checks, the agent and the action runner, each checked by its own model before saving.
@@ -28,7 +28,7 @@ from .users import UserError, log_change
 from .views import _jsonable
 
 ACTION_COLS = ("id, template_task_id, template_name, device_ids, device_names, reason, requested_by, requested_at, "
-               "agent_run_id, finding_id, incident_id, status, decided_by, decided_at, decision_note, started_at, "
+               "agent_run_id, incident_id, status, decided_by, decided_at, decision_note, started_at, "
                "finished_at, results, error, task_deleted_at")
 GROUPS = {
     "waiting": ("pending",),

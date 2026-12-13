@@ -95,6 +95,9 @@ def devices_list(conn, instance: str, now: datetime) -> dict[str, Any]:
     settings, pairs, contact_days = _healths(conn, instance, now)
     open_counts = _open_by_device(conn, instance)
     items = [_device_summary(d, h, now, contact_days, open_counts) for d, h in pairs]
+    waiting = memory_waiting(conn, instance)
+    for x in items:
+        x["memory_waiting"] = waiting.get(x["device_id"], 0)
     items.sort(key=lambda x: (not x["critical"], x["score"], x["name"].lower()))
     groups = sorted({x["group"] for x in items if x["group"]})
     n = len(items)
@@ -109,7 +112,9 @@ def devices_list(conn, instance: str, now: datetime) -> dict[str, Any]:
         checks.append({"id": c.id, "label": c.label, "critical": s.critical, "failing": failing, "passing": n - failing,
                        "percent": round(100 * (n - failing) / n, 1) if n else None})
     summary = {"devices": n, "average_health": round(sum(x["score"] for x in items) / n, 1) if n else None,
-               "ksc": ksc, "checks": checks}
+               "ksc": ksc, "checks": checks,
+               "memory_waiting": sum(x["memory_waiting"] for x in items),
+               "memory_devices": sum(1 for x in items if x["memory_waiting"])}
     return {"items": items, "groups": groups, "contact_days": contact_days, "summary": summary}
 
 
@@ -132,12 +137,8 @@ def device_detail(conn, instance: str, device_id: str, now: datetime) -> dict[st
                       (SOURCE, instance, device_id))
     events = _rows(conn, f"SELECT {_EVENT_COLS} FROM events WHERE source = %s AND source_instance = %s "
                          f"AND {DEVICE_KEY} = %s ORDER BY COALESCE(occurred_at, registered_at, collected_at) DESC, id DESC LIMIT 40", (SOURCE, instance, device_id))
-    sweeps = _rows(conn, f"SELECT {_RUN_COLS} FROM agent_runs r WHERE r.source = %s AND r.source_instance = %s "
-                         "AND r.device_id = %s AND r.trigger = 'sweep' ORDER BY r.id DESC LIMIT 5",
-                   (SOURCE, instance, device_id))
     summary.update(device_memory(conn, instance, device_id, now))
-    summary.update({"incidents": [_incident(i) for i in incidents],
-                    "events": [_event(e) for e in events], "sweeps": [_run(r) for r in sweeps]})
+    summary.update({"incidents": [_incident(i) for i in incidents], "events": [_event(e) for e in events]})
     return summary
 
 
@@ -154,8 +155,6 @@ _EVENT_COLS = ("id, source_event_id, occurred_at, registered_at, event_type, eve
 def _incident(row: dict[str, Any]) -> dict[str, Any]:
     out = _jsonable(row)
     out["tab"] = ENTRY.get(row["entry_point"])
-    details = row.get("details") or {}
-    out["finding_summary"] = details.get("summary") if row["entry_point"] == "A" else None
     out.pop("details", None)
     return out
 
@@ -296,9 +295,9 @@ def incidents_list(conn, instance: str, tab: str = "all", status: str = "open", 
             "items": [_incident(r) for r in rows], **paging}
 
 
-# What the incident and sweep pages show of an action (the agent's suggestions, with Approve and Reject).
+# What the incident page shows of an action (the agent's suggestions, with Approve and Reject).
 _ACTION_COLS = ("id, template_name, status, device_names, reason, requested_by, requested_at, decided_by, decided_at, "
-                "decision_note, finished_at, error, finding_id")
+                "decision_note, finished_at, error")
 
 
 def incident_detail(conn, instance: str, incident_id: int) -> dict[str, Any]:
@@ -307,21 +306,16 @@ def incident_detail(conn, instance: str, incident_id: int) -> dict[str, Any]:
     if not rows:
         raise UserError("No such incident.")
     out = _incident(rows[0])
-    # sweep findings about this incident: the ones that opened it, or that found its events again later
-    findings = _rows(conn, "SELECT f.id, f.run_id, f.severity, f.title, f.summary, f.timeline, f.recommended_action, "
-                           "f.note, r.started_at FROM sweep_findings f JOIN agent_runs r ON r.id = f.run_id "
-                           "WHERE f.incident_id = %s ORDER BY f.run_id DESC, f.seq LIMIT 20", (incident_id,))
     events = _rows(conn, f"SELECT {', '.join('e.' + c.strip() for c in _EVENT_COLS.split(','))} FROM events e "
                          "JOIN incident_events ie ON ie.event_id = e.id WHERE ie.incident_id = %s "
                          "ORDER BY COALESCE(e.occurred_at, e.registered_at), e.id LIMIT 300", (incident_id,))
     verdicts = _rows(conn, "SELECT v.id, v.run_id, v.severity, v.summary, v.timeline, v.recommended_action, v.links, "
-                           "v.created_at, r.trigger = 'sweep' AS from_sweep FROM verdicts v JOIN agent_runs r ON r.id = v.run_id "
+                           "v.created_at FROM verdicts v JOIN agent_runs r ON r.id = v.run_id "
                            "WHERE v.incident_id = %s ORDER BY v.id DESC LIMIT 10", (incident_id,))
     actions = _rows(conn, f"SELECT {_ACTION_COLS} FROM actions WHERE incident_id = %s ORDER BY id DESC", (incident_id,))
     resolve = _rows(conn, "SELECT id, run_id, reason, event_ids, created_at FROM resolve_suggestions "
                           "WHERE incident_id = %s AND status = 'open' ORDER BY id DESC LIMIT 1", (incident_id,))
     out.update({"events": [_event(e) for e in events], "verdicts": [_jsonable(v) for v in verdicts],
-                "findings": [_jsonable(f) for f in findings],
                 "actions": [_jsonable(a) for a in actions],
                 "resolve": _jsonable(resolve[0]) if resolve and out["status"] == "open" else None})
     return out
@@ -333,7 +327,7 @@ _ACTION_WORD = {"add": "Add", "change": "Change", "retire": "Retire"}
 
 
 def device_memory(conn, instance: str, device_id: str, now: datetime, run_id: int | None = None) -> dict[str, Any]:
-    """A device's saved facts, the agent's changes waiting for a person, and (for a sweep) what that run suggested."""
+    """A device's saved facts, the agent's changes waiting for a person, and (for one run) what that run suggested."""
     facts = _rows(conn, "SELECT id, kind, text, added_by, locked, expires_at, updated_at, source_event_ids FROM device_facts "
                         "WHERE source = %s AND source_instance = %s AND device_id = %s AND status = 'active' "
                         "AND (expires_at IS NULL OR expires_at > %s) ORDER BY locked DESC, updated_at DESC",
@@ -454,83 +448,16 @@ def set_incident_status(conn, instance: str, incident_id: int, close: bool, by: 
     return incident_detail(conn, instance, incident_id)
 
 
-# ---------- sweeps ----------
-
-_RUN_COLS = ("r.id, r.device_id, r.status, r.event_count, r.summary, r.error, r.started_at, r.finished_at, "
-             "(SELECT d.device_name FROM devices d WHERE d.source = r.source AND d.source_instance = r.source_instance "
-             " AND d.device_id = r.device_id) AS device_name, "
-             "(SELECT count(*) FROM sweep_findings f WHERE f.run_id = r.id) AS findings, "
-             "(SELECT max(f.severity) FROM sweep_findings f WHERE f.run_id = r.id) AS max_severity, "
-             "(SELECT count(*) FROM fact_proposals p WHERE p.run_id = r.id AND p.status = 'waiting') AS memory_waiting, "
-             "(SELECT count(*) FROM fact_proposals p WHERE p.run_id = r.id AND p.status = 'approved') AS memory_saved")
-
-
-def _run(row: dict[str, Any]) -> dict[str, Any]:
-    out = _jsonable(row)
-    out["device_name"] = out.get("device_name") or out["device_id"].removeprefix("name:")
-    return out
+def memory_waiting(conn, instance: str) -> dict[str, int]:
+    """Devices with memory changes waiting for a person (device key -> how many), for the Devices page (12/10)."""
+    return dict(conn.execute("SELECT device_id, count(*) FROM fact_proposals WHERE source = %s AND source_instance = %s "
+                             "AND status = 'waiting' GROUP BY 1", (SOURCE, instance)).fetchall())
 
 
 def _day_start(now: datetime, tz: ZoneInfo) -> datetime:
     local = now.astimezone(tz)
     return local.replace(hour=0, minute=0, second=0, microsecond=0)
 
-
-def sweeps_list(conn, instance: str, now: datetime, device_id: str | None = None, limit: int = PAGE_SIZE,
-                show: str = "all", page: int = 1) -> dict[str, Any]:
-    """The sweep list. `show`: all | findings (runs that found something) | memory (memory waiting for a person) (12/05)."""
-    base, args = ["r.source = %s", "r.source_instance = %s", "r.trigger = 'sweep'"], [SOURCE, instance]
-    devices = _rows(conn, f"SELECT DISTINCT r.device_id, COALESCE((SELECT d.device_name FROM devices d WHERE d.source = r.source "
-                          f"AND d.source_instance = r.source_instance AND d.device_id = r.device_id), r.device_id) AS name "
-                          f"FROM agent_runs r WHERE {' AND '.join(base)} ORDER BY 2", tuple(args))
-    where = list(base)
-    if device_id:
-        where.append("r.device_id = %s")
-        args.append(device_id)
-    if show == "findings":
-        where.append("EXISTS (SELECT 1 FROM sweep_findings f WHERE f.run_id = r.id)")
-    elif show == "memory":
-        where.append("EXISTS (SELECT 1 FROM fact_proposals p WHERE p.run_id = r.id AND p.status = 'waiting')")
-    total = conn.execute(f"SELECT count(*) FROM agent_runs r WHERE {' AND '.join(where)}", args).fetchone()[0]
-    offset, paging = _paging(page, total, min(limit, PAGE_SIZE))
-    rows = _rows(conn, f"SELECT {_RUN_COLS} FROM agent_runs r WHERE {' AND '.join(where)} ORDER BY r.started_at DESC, r.id DESC "
-                       "LIMIT %s OFFSET %s", (*args, paging["size"], offset))
-    today = _day_start(now, _tz(conn))
-    k = conn.execute(
-        "SELECT count(*), COALESCE(sum(r.event_count), 0), "
-        "(SELECT count(*) FROM sweep_findings f JOIN agent_runs r2 ON r2.id = f.run_id WHERE r2.source = %s "
-        " AND r2.source_instance = %s AND r2.started_at >= %s), "
-        "(SELECT count(*) FROM sweep_findings f JOIN agent_runs r2 ON r2.id = f.run_id WHERE r2.source = %s "
-        " AND r2.source_instance = %s AND r2.started_at >= %s AND f.incident_id IS NOT NULL) "
-        "FROM agent_runs r WHERE r.source = %s AND r.source_instance = %s AND r.trigger = 'sweep' AND r.started_at >= %s",
-        (SOURCE, instance, today, SOURCE, instance, today, SOURCE, instance, today)).fetchone()
-    return {"today": {"runs": k[0], "events": int(k[1]), "findings": k[2], "incidents": k[3]},
-            "devices": [{"device_id": d["device_id"], "name": d["name"].removeprefix("name:")} for d in devices],
-            "items": [_run(r) for r in rows], **paging}
-
-
-def sweep_detail(conn, instance: str, run_id: int, now: datetime) -> dict[str, Any]:
-    rows = _rows(conn, f"SELECT {_RUN_COLS}, r.first_event_id, r.last_event_id, r.model FROM agent_runs r "
-                       "WHERE r.id = %s AND r.source = %s AND r.source_instance = %s AND r.trigger = 'sweep'",
-                 (run_id, SOURCE, instance))
-    if not rows:
-        raise UserError("No such sweep.")
-    findings = _rows(conn, "SELECT id, seq, severity, title, summary, timeline, recommended_action, links, incident_id, note "
-                           "FROM sweep_findings WHERE run_id = %s ORDER BY seq", (run_id,))
-    resolves = _rows(conn, "SELECT s.incident_id, s.reason, s.status, i.title FROM resolve_suggestions s "
-                           "JOIN incidents i ON i.id = s.incident_id WHERE s.run_id = %s ORDER BY s.id", (run_id,))
-    tools = conn.execute("SELECT count(*) FROM tool_calls WHERE run_id = %s", (run_id,)).fetchone()[0]
-    actions = _rows(conn, f"SELECT {_ACTION_COLS} FROM actions WHERE finding_id = ANY(%s) ORDER BY id",
-                    ([f["id"] for f in findings],))
-    for f in findings:
-        f["actions"] = [_jsonable(a) for a in actions if a["finding_id"] == f["id"]]
-    out = _run(rows[0])
-    out.update({"findings": [_jsonable(f) for f in findings], "resolves": [_jsonable(r) for r in resolves],
-                "tool_calls": tools, "memory": device_memory(conn, instance, out["device_id"], now, run_id)})
-    return out
-
-
-# ---------- dashboard ----------
 
 def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
     tz = _tz(conn)
@@ -577,16 +504,7 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
 
     actions_pending = conn.execute("SELECT count(*) FROM actions WHERE source = %s AND source_instance = %s "
                                    "AND status = 'pending'", (SOURCE, instance)).fetchone()[0]
-    sweeps = sweeps_list(conn, instance, now, limit=5)
-    insight = _rows(conn, f"SELECT {_RUN_COLS} FROM agent_runs r WHERE r.source = %s AND r.source_instance = %s "
-                          "AND r.trigger = 'sweep' AND r.status = 'ok' AND r.summary IS NOT NULL "
-                          "ORDER BY (SELECT count(*) FROM sweep_findings f WHERE f.run_id = r.id) > 0 DESC, r.id DESC LIMIT 1",
-                    (SOURCE, instance))
-    findings = _rows(conn, "SELECT f.id, f.run_id, f.severity, f.title, f.summary, f.recommended_action, f.incident_id, "
-                           "r.started_at, r.device_id, (SELECT d.device_name FROM devices d WHERE d.source = r.source "
-                           " AND d.source_instance = r.source_instance AND d.device_id = r.device_id) AS device_name "
-                           "FROM sweep_findings f JOIN agent_runs r ON r.id = f.run_id "
-                           "WHERE r.source = %s AND r.source_instance = %s ORDER BY f.id DESC LIMIT 8", (SOURCE, instance))
+    agent_today = _agent_today(conn, instance, _day_start(now, tz))
     avg = round(sum(x["score"] for x in devices) / len(devices)) if devices else None
     last_event = conn.execute("SELECT max(collected_at) FROM events WHERE source = %s AND source_instance = %s",
                               (SOURCE, instance)).fetchone()[0]
@@ -597,7 +515,7 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
                     "not_reporting": sum(x["not_reporting"] for x in devices), "avg_health": avg},
         "incidents": {"open": sum(by_entry.values()), "by_entry": by_entry, "by_vendor": by_vendor, "by_agent": by_agent},
         "actions_pending": actions_pending,
-        "sweeps_today": sweeps["today"],
+        "agent_today": agent_today,
         "events_week": {"total": total_week,
                         "days": [{"date": d.date().isoformat(), "label": d.strftime("%a"), "count": per_day[d.date()]}
                                  for d in days]},
@@ -606,7 +524,23 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
         "recent_incidents": [_incident(r) for r in recent],
         "device_list": devices[:6],
         "checks": checks,
-        "latest_sweeps": sweeps["items"],
-        "insight": _run(insight[0]) if insight else None,
-        "findings": [_run(f) for f in findings],
     }
+
+
+def _agent_today(conn, instance: str, since: datetime) -> dict[str, int]:
+    """The Overview's "Agent today" card (12/10): incident reviews since midnight, open incidents the agent thinks
+    are resolved, memory changes waiting for a person, and the open incidents. (Alerts come in batch 5.)"""
+    row = conn.execute(
+        "SELECT (SELECT count(*) FROM agent_runs WHERE source = %s AND source_instance = %s AND started_at >= %s "
+        "        AND status = 'ok'), "
+        "(SELECT count(*) FROM agent_runs WHERE source = %s AND source_instance = %s AND started_at >= %s "
+        "        AND status IN ('failed', 'rejected')), "
+        "(SELECT count(*) FROM incidents i WHERE i.source = %s AND i.source_instance = %s AND i.status = 'open' "
+        "        AND EXISTS (SELECT 1 FROM resolve_suggestions s WHERE s.incident_id = i.id AND s.status = 'open')), "
+        "(SELECT count(*) FROM fact_proposals WHERE source = %s AND source_instance = %s AND status = 'waiting'), "
+        "(SELECT count(DISTINCT device_id) FROM fact_proposals WHERE source = %s AND source_instance = %s "
+        "        AND status = 'waiting'), "
+        "(SELECT count(*) FROM incidents WHERE source = %s AND source_instance = %s AND status = 'open')",
+        (SOURCE, instance, since) * 2 + (SOURCE, instance) * 4).fetchone()
+    return {"reviews": row[0], "failed": row[1], "looks_resolved": row[2], "memory_waiting": row[3],
+            "memory_devices": row[4], "open_incidents": row[5]}

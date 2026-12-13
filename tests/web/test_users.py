@@ -115,8 +115,8 @@ def test_admin_turns_pages_and_abilities_on_and_off(app, admin):
     join(app, invite(admin)["link"])
     users = admin.get("/api/users").json()["users"]
     analyst = next(u for u in users if u["email"] == "analyst@example.com")
-    r = admin.patch(f"/api/users/{analyst['id']}", json={"pages": ["sweeps", "dashboard"], "abilities": ["close_incidents"]})
-    assert r.json()["user"]["pages"] == ["dashboard", "sweeps"]  # kept in menu order
+    r = admin.patch(f"/api/users/{analyst['id']}", json={"pages": ["devices", "dashboard"], "abilities": ["close_incidents"]})
+    assert r.json()["user"]["pages"] == ["dashboard", "devices"]  # kept in menu order
     assert r.json()["user"]["abilities"] == ["close_incidents"]
     assert admin.patch(f"/api/users/{analyst['id']}", json={"pages": ["secret"]}).status_code == 400
     me = admin.get("/api/me").json()["user"]
@@ -159,8 +159,8 @@ def test_change_own_password(app, admin):
 def test_pages_and_abilities_are_checked_on_the_server(db_url, sent):
     app = create_app(make_settings(), db_url, serve_web=False)
 
-    @app.get("/api/test/sweeps")
-    def sweeps(user=__import__("fastapi").Depends(need_page("sweeps"))):
+    @app.get("/api/test/devices")
+    def devices(user=__import__("fastapi").Depends(need_page("devices"))):
         return {"ok": True}
 
     @app.post("/api/test/approve")
@@ -171,13 +171,13 @@ def test_pages_and_abilities_are_checked_on_the_server(db_url, sent):
     app.router.routes.sort(key=lambda r: 0 if getattr(r, "path", "").startswith("/api/test") else 1)
     with client_for(app) as admin:
         admin.post("/api/auth/login", json={"email": ADMIN, "password": ADMIN_PASSWORD})
-        assert admin.get("/api/test/sweeps").status_code == 200
+        assert admin.get("/api/test/devices").status_code == 200
         analyst = join(app, invite(admin)["link"])
-        assert analyst.get("/api/test/sweeps").status_code == 403
+        assert analyst.get("/api/test/devices").status_code == 403
         assert analyst.post("/api/test/approve").status_code == 403
         uid = analyst.get("/api/me").json()["user"]["id"]
-        admin.patch(f"/api/users/{uid}", json={"pages": ["sweeps"], "abilities": ["approve_actions"]})
-        assert analyst.get("/api/test/sweeps").status_code == 200   # takes effect at once
+        admin.patch(f"/api/users/{uid}", json={"pages": ["devices"], "abilities": ["approve_actions"]})
+        assert analyst.get("/api/test/devices").status_code == 200   # takes effect at once
         assert analyst.post("/api/test/approve").status_code == 200
 
 

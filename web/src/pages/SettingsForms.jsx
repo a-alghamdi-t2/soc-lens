@@ -159,21 +159,15 @@ export function HealthSettings() {
 }
 
 const AGENT_FIELDS = [
-  ['Sweeps', [
-    ['sweep_interval_minutes', 'Sweep every (minutes)', 'How often devices with new events are swept.'],
-    ['batch_size', 'Events per run', 'How many events the agent reads in one call.'],
-    ['incident_min_severity', 'Open an incident from severity', 'A sweep finding at or above this opens an incident.', [1, 2, 3, 4]],
-    ['ignored_login_accounts', 'Ignored login accounts', 'Login audits from these accounts are left out of sweeps (comma-separated).', 'list'],
-  ]],
   ['Limits', [
-    ['max_runs_per_cycle', 'Agent runs per collector cycle', 'Keeps Groq use bounded.'],
+    ['max_runs_per_cycle', 'Incident reviews per collector cycle', 'Keeps Groq use bounded.'],
     ['max_tool_calls', 'Tool calls per run', 'How many lookups the agent may make while reviewing.'],
     ['chat_max_tool_calls', 'Tool calls per Ask question', 'For the Ask soc-lens bar and the terminal chat.'],
     ['retry_minutes', 'Retry a failed review after (minutes)', ''],
     ['max_tries', 'Tries before leaving it for a person', ''],
   ]],
   ['Memory', [
-    ['facts_need_approval', "The agent's memory changes need approval", 'Facts the agent adds, changes or retires wait on the device page until someone who can change settings approves them.', 'bool'],
+    ['facts_need_approval', "The agent's memory changes need approval", 'Facts the agent adds, changes or retires wait on the device page until someone who can edit device memory approves them.', 'bool'],
     ['fact_recent_days', 'Recent facts last (days)', 'How long the agent remembers short-lived facts about a device.'],
     ['similar_cases_top', 'Similar past cases shown', 'How many earlier reviews the agent sees for comparison.'],
   ]],
@@ -188,7 +182,7 @@ export function AgentSettings() {
   const set = (k, v) => e.setDraft((d) => ({ ...d, [k]: v }));
   return (
     <>
-      <p className="hint">How the agent reviews incidents and sweeps devices. Times are shown in {e.draft.display_timezone}.</p>
+      <p className="hint">How the agent reviews incidents. Times are shown in {e.draft.display_timezone}.</p>
       {AGENT_FIELDS.map(([group, fields]) => (
         <section key={group} className="card">
           <div className="card-h"><h2>{group}</h2></div>
@@ -246,7 +240,7 @@ function AgentTemplates() {
       <section className="card">
         <div className="card-h"><h2>What the agent may suggest</h2></div>
         <div className="card-b" style={{ paddingBottom: 12 }}>
-          <p className="hint" style={{ margin: 0 }}>The agent sees the ticked templates with their "when to use" text. What it suggests waits for a person to approve, on the sweep, the incident or the Actions page. Templates are KSC tasks whose name starts with {data.prefix ? <code>{data.prefix}</code> : 'anything (no prefix)'}; the prefix is changed on the Actions page.</p>
+          <p className="hint" style={{ margin: 0 }}>The agent sees the ticked templates with their "when to use" text. What it suggests waits for a person to approve, on the incident or the Actions page. Templates are KSC tasks whose name starts with {data.prefix ? <code>{data.prefix}</code> : 'anything (no prefix)'}; the prefix is changed on the Actions page.</p>
         </div>
         {data.items.length === 0 ? <p className="empty">No templates yet. Create a task in the KSC console{data.prefix ? <> named <code>{data.prefix} …</code></> : null}.</p> : (
           <>

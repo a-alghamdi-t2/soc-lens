@@ -14,7 +14,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from psycopg.types.json import Jsonb
 
-PAGES = ["dashboard", "incidents", "notifications", "sweeps", "devices", "actions", "changelog", "database"]
+PAGES = ["dashboard", "incidents", "notifications", "devices", "actions", "changelog", "database"]
 # Settings: view_settings opens the Settings pages read-only; each settings_* lets you change one section.
 SETTINGS_ABILITIES = {"collection": "settings_collection", "health": "settings_health", "agent": "settings_agent",
                       "actions": "settings_actions", "notifications": "settings_notifications"}

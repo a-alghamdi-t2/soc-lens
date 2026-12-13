@@ -249,10 +249,8 @@ def weekly_data(conn, instance: str, start: datetime, end: datetime, now: dateti
                       SOURCE, instance)[0],
         "events": q("SELECT count(*) FROM events WHERE source = %s AND source_instance = %s "
                     "AND collected_at >= %s AND collected_at < %s", SOURCE, instance, start, end)[0],
-        "sweeps": q("SELECT count(*), (SELECT count(*) FROM sweep_findings f JOIN agent_runs r ON r.id = f.run_id "
-                    " WHERE r.source_instance = %s AND r.started_at >= %s AND r.started_at < %s) "
-                    "FROM agent_runs WHERE source_instance = %s AND trigger = 'sweep' AND started_at >= %s AND started_at < %s",
-                    instance, start, end, instance, start, end),
+        "reviews": q("SELECT count(*) FROM agent_runs WHERE source_instance = %s AND status = 'ok' "
+                     "AND started_at >= %s AND started_at < %s", instance, start, end)[0],
         "actions": q("SELECT count(*) FILTER (WHERE status = 'done'), count(*) FILTER (WHERE status = 'failed'), count(*) "
                      "FROM actions WHERE source_instance = %s AND requested_at >= %s AND requested_at < %s", instance, start, end),
         "devices": len(pairs), "avg_health": round(sum(scores) / len(scores)) if scores else None,
@@ -279,7 +277,7 @@ def weekly_email(d: dict[str, Any], base_url: str, tz: ZoneInfo, name: str) -> t
         f'<div style="font:600 22px {f};color:{mail.TEXT};padding-top:4px">{e(str(value))}</div></div></td>'
         for label, value in tiles)
     # soc-lens rules make notifications since 12/03; "rules" is listed only if older incidents of that kind appear
-    by_source = ", ".join(f"{SOURCE_NAME[k]} {d['opened'].get(k, 0)}" for k in ("kaspersky", "rules", "agent")
+    by_source = ", ".join(f"{SOURCE_NAME[k]} {d['opened'].get(k, 0)}" for k in ("kaspersky", "rules")
                           if k != "rules" or d["opened"].get(k))
     rows = "".join(
         f'<tr><td style="padding:10px 0;border-bottom:1px solid {mail.BORDER}">'
@@ -288,13 +286,12 @@ def weekly_email(d: dict[str, Any], base_url: str, tz: ZoneInfo, name: str) -> t
         f'<div style="font:12.5px {f};color:{mail.MUTED};padding:3px 0 8px">{e(", ".join(t["device_names"]) or "No device")}</div>'
         f'<table role="presentation" cellspacing="0" cellpadding="0"><tr>{_severities(t["vendor_severity"], t["agent_severity"])}</tr></table></td></tr>'
         for t in d["top"]) or f'<tr><td style="padding:8px 0;font:13px {f};color:{mail.MUTED}">No incidents this week.</td></tr>'
-    sweeps, findings = d["sweeps"]
     done, failed, asked = d["actions"]
     facts = [
         ("Devices", f"{d['devices']}, critical: {', '.join(d['critical']) or 'none'}"),
         ("Not reporting to KSC", ", ".join(d["silent"]) or "none"),
         ("Events collected", f"{d['events']:,}"),
-        ("Agent sweeps", f"{sweeps}, with {findings} finding{'' if findings == 1 else 's'}"),
+        ("Agent reviews", f"{d['reviews']} incident review{'' if d['reviews'] == 1 else 's'}"),
         ("Actions", f"{asked} requested, {done} done, {failed} failed"),
         ("Notifications", f"{d.get('notifications', 0)} new this week (from soc-lens rules, e.g. failed updates)"),
     ]

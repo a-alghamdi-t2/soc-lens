@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { TAB_INFO, ago, api, incKey, plural, refreshCounts, runKey, when } from '../api.js';
+import { TAB_INFO, ago, api, incKey, plural, refreshCounts, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { ASev, Device, KSev, PageHead, Source } from '../components/Bits.jsx';
 import { EventTimeline, IncidentTable } from '../components/Lists.jsx';
-import { Clamp, FindingCard, Fold, Rec, Steps } from '../components/Detail.jsx';
+import { Clamp, Fold, Rec, Steps } from '../components/Detail.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import Popup from '../components/Popup.jsx';
@@ -46,8 +46,7 @@ function Detail({ id, onChanged, onClose }) {
 
   if (error) return <Popup label="Incident" onClose={onClose}><div className="pop-head"><div className="notice error">{error}</div></div></Popup>;
   if (!i) return <Popup label="Incident" onClose={onClose}><Loader text="Loading the incident" /></Popup>;
-  // reviews of the incident itself; copies of sweep findings are shown as findings instead
-  const reviews = i.verdicts.filter((x) => !x.from_sweep);
+  const reviews = i.verdicts;
   const v = reviews[0];
   const isOpen = i.status === 'open';
 
@@ -111,15 +110,7 @@ function Detail({ id, onChanged, onClose }) {
           )}
         </div>
       )}
-      {i.findings.length > 0 && (
-        <div className="section">
-          <h3><Icon name="spark" size={14} color="var(--accent)" />Agent findings<span className="faint">{i.findings.length}</span></h3>
-          {i.findings.map((f) => (
-            <FindingCard key={f.id} f={f} meta={<Link className="link" to={`/sweeps?id=${f.run_id}`}>{runKey(f.run_id)} · {ago(f.started_at)}</Link>} />
-          ))}
-        </div>
-      )}
-      {!v && i.findings.length === 0 && <div className="section"><p className="hint">The agent hasn't reviewed this incident yet.</p></div>}
+      {!v && <div className="section"><p className="hint">The agent hasn't reviewed this incident yet.</p></div>}
 
       {i.actions.length > 0 && (
         <div className="section">
@@ -135,7 +126,7 @@ function Detail({ id, onChanged, onClose }) {
             <EventTimeline events={i.events.slice(0, 5)} showDevice={i.device_names.length > 1} />
             <Fold label="Show all events" count={i.events.length}><EventTimeline events={i.events.slice(5)} showDevice={i.device_names.length > 1} /></Fold>
           </>
-        ) : <EventTimeline events={i.events} showDevice={i.device_names.length > 1} empty="No events. The agent's sweep found this." />}
+        ) : <EventTimeline events={i.events} showDevice={i.device_names.length > 1} empty="No events." />}
       </div>
       </div>
 
@@ -197,7 +188,7 @@ export default function Incidents() {
             {STATUSES.map(([k, label]) => <button key={k} type="button" className={status === k ? 'on' : ''} onClick={() => set({ status: k, id: null, resolved: k === 'closed' ? null : params.get('resolved') })}>{label}</button>)}
           </div>
           <button type="button" className={`chip${tab === 'all' ? ' on' : ''}`} onClick={() => set({ tab: null, id: null })}>All sources{all != null && <span className="n">{all}</span>}</button>
-          {['kaspersky', 'rules', 'agent'].filter((k) => k !== 'rules' || counts?.rules > 0 || tab === 'rules').map((k) => (
+          {['kaspersky', 'rules', 'agent'].filter((k) => k === 'kaspersky' || counts?.[k] > 0 || tab === k).map((k) => (
             <button key={k} type="button" className={`chip${tab === k ? ' on' : ''}`} aria-pressed={tab === k} onClick={() => set({ tab: tab === k ? null : k, id: null })}>
               <Icon name={TAB_INFO[k].icon} size={13} color={TAB_INFO[k].color} />{TAB_INFO[k].plural}{counts && <span className="n">{counts[k]}</span>}
             </button>

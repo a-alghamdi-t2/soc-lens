@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from psycopg.rows import dict_row
 
 from soc_core.agent_settings import AgentSettings
-from source_kaspersky.agent import incident_prompt, sweep_prompt
+from source_kaspersky.agent import incident_prompt
 from source_kaspersky.agent_context import event_select, render_events
 from source_kaspersky.chat import chat_prompt
 from source_kaspersky.field_guide import FIELD_GUIDE
@@ -15,7 +15,7 @@ TZ = ZoneInfo("Asia/Riyadh")
 
 
 def test_both_agents_get_the_same_field_guide():
-    for text in (incident_prompt(SETTINGS), sweep_prompt(SETTINGS), chat_prompt(SETTINGS, NOW)):
+    for text in (incident_prompt(SETTINGS), chat_prompt(SETTINGS, NOW)):
         assert FIELD_GUIDE in text
         assert '"from_soc_lens"' in text and '"Application name", "Application path", "Process ID"' in text
 

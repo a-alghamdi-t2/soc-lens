@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon.jsx';
 
-// A centered window over the page, for one incident, notification or sweep (12/05).
+// A centered window over the page, for one incident or notification (12/05).
 // Closes with the X, the Esc key, or a click on the dimmed page around it.
 // The page keeps the open item in its address (?id=…), so the link still opens it directly.
 export default function Popup({ label, onClose, children }) {

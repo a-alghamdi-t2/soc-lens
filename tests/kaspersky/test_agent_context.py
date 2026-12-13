@@ -12,12 +12,14 @@ from soc_core.incidents import group_new_events
 from soc_core.memory import add_fact
 from source_kaspersky.agent_context import (
     context_for_incident,
-    build_context, fold, render_events, select_incident_events, select_sweep_batch, text_details,
+    build_context, fold, render_events, select_incident_events, text_details,
 )
 from source_kaspersky.store import load_devices
 from source_kaspersky.collector import collect_once
 from source_kaspersky.fake import FakeKsc
 from source_kaspersky.rules import KasperskyRules
+
+from khelp import device_events
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
 NOW = datetime(2026, 11, 26, 13, 0, tzinfo=timezone.utc)
@@ -38,21 +40,10 @@ def ksc_ids(events):
     return [e["source_event_id"] for e in events]
 
 
-def test_sweep_batch_is_one_subject_device_oldest_first(lab):
-    batch = select_sweep_batch(lab, "lab", LAB_PC01, 0, 50, [])
-    assert len(batch) == 50 and ksc_ids(batch) == sorted(ksc_ids(batch))
-    assert 84 in ksc_ids(batch)  # sent by KSC-SRV, about LAB-PC01: belongs to LAB-PC01's review
-    assert all(e["subject_device_id"] == LAB_PC01 for e in batch)
-    after = batch[-1]["id"]
-    assert select_sweep_batch(lab, "lab", LAB_PC01, after, 50, [])[0]["id"] > after
-
-
-def test_our_own_logins_are_left_out(lab):
-    every = select_sweep_batch(lab, "lab", KSC_SRV, 0, 500, [])
-    without = select_sweep_batch(lab, "lab", KSC_SRV, 0, 500, ["KSC-SRV\\Administrator"])
-    logins = [e for e in every if e["event_type"] == "KLAUD_EV_SERVERCONNECT"]
-    assert logins and len(every) - len(without) == len(logins)
-    assert not any(e["event_type"] == "KLAUD_EV_SERVERCONNECT" for e in without)
+def test_device_events_are_by_subject(lab):
+    events = device_events(lab, "lab", LAB_PC01)
+    assert 84 in ksc_ids(events)  # sent by KSC-SRV, about LAB-PC01: belongs to LAB-PC01
+    assert all(e["subject_device_id"] == LAB_PC01 for e in events)
 
 
 def test_identical_repeats_are_folded():
@@ -102,7 +93,7 @@ def test_incident_context(lab):
 
 
 def test_event_json_fields(lab):
-    events = select_sweep_batch(lab, "lab", LAB_PC01, 0, 500, [])
+    events = device_events(lab, "lab", LAB_PC01, 0, 500)
     device = next(d for d in load_devices(lab, "lab") if d.device_id == LAB_PC01)
     shown = {e.get("id"): e for e in map(json.loads, render_events(events, SETTINGS_TZ, device=device))}
     found = next(e for e in shown.values() if e.get("type") == "GNRL_EV_VIRUS_FOUND")
@@ -148,14 +139,14 @@ def test_text_details():
 
 
 def test_ksc_srv_header_shows_critical_health(lab):
-    events = select_sweep_batch(lab, "lab", KSC_SRV, 0, 5, ["KSC-SRV\\Administrator"])
+    events = device_events(lab, "lab", KSC_SRV, 0, 5)
     text = build_context(lab, "lab", KSC_SRV, events, SETTINGS, NOW).render()
     assert "Health: 50% CRITICAL (8 checks). Failed: Kaspersky app installed: Kaspersky app not installed" in text
     assert "Antivirus: none" in text
 
 
 def test_header_says_when_it_is_and_flags_a_device_not_reporting(lab):
-    events = select_sweep_batch(lab, "lab", KSC_SRV, 0, 5, [])
+    events = device_events(lab, "lab", KSC_SRV, 0, 5)
     text = build_context(lab, "lab", KSC_SRV, events, SETTINGS, NOW).render()
     assert "## Device (as KSC knows it now, 2026-11-26 16:00:00)" in text and "NOT REPORTING" not in text
     later = NOW.replace(day=30)  # 4 days later and no new contact: past the 3-day limit

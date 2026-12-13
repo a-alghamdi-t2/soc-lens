@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ago, plural, runKey, when } from '../api.js';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ago, plural, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Empty, HealthBar, HealthRing, KSC_STATUS, KscStatus, PageHead, Ring } from '../components/Bits.jsx';
 import Pager from '../components/Pager.jsx';
@@ -14,7 +14,8 @@ function DeviceDetail({ id }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { data: d, error, reload } = useData(`/devices/${encodeURIComponent(id)}`, 60);
-  const [tab, setTab] = useState('incidents');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get('tab') === 'memory' ? 'memory' : 'incidents');
   const back = <Link to="/devices" className="back"><Icon name="back" size={14} />Devices</Link>;
   if (error) return <><PageHead title="Device" back={back} /><div className="notice error">{error}</div></>;
   if (!d) return <Loader text="Loading the device" page />;
@@ -24,7 +25,6 @@ function DeviceDetail({ id }) {
     ['incidents', 'Incidents', open ? `${open} open` : d.incidents.length],
     ['events', 'Latest events', d.events.length],
     ['memory', 'What soc-lens remembers', d.proposals.length ? `${d.facts.length}, ${d.proposals.length} waiting` : d.facts.length],
-    ['sweeps', 'Sweeps', d.sweeps.length],
   ];
   const about = [['Group', d.group_path || d.group], ['Operating system', d.os], ['IP address', d.ip], ['Domain', d.domain],
     ['Kaspersky', d.protection_version], ['Network Agent', d.agent_version], ['Last KSC contact', d.last_agent_contact ? ago(d.last_agent_contact) : 'Never'],
@@ -84,25 +84,6 @@ function DeviceDetail({ id }) {
         {tab === 'memory' && (
           <Memory memory={d} onChanged={reload} />
         )}
-        {tab === 'sweeps' && (
-          d.sweeps.length === 0 ? <Empty text="No sweeps of this device yet." /> : (
-            <table className="table">
-              <colgroup><col style={{ width: 88 }} /><col /><col style={{ width: 110 }} /><col style={{ width: 120 }} /><col style={{ width: 124 }} /></colgroup>
-              <thead><tr><th>Run</th><th>Summary</th><th>Events read</th><th>Findings</th><th className="right">Started</th></tr></thead>
-              <tbody>
-                {d.sweeps.map((s) => (
-                  <tr key={s.id} className={can('sweeps') ? 'click' : ''} onClick={can('sweeps') ? () => navigate(`/sweeps?id=${s.id}`) : undefined}>
-                    <td className="key">{runKey(s.id)}</td>
-                    <td><div className="ell" title={s.summary || ''}>{s.summary || s.status}</div></td>
-                    <td className="num-tab">{s.event_count}</td>
-                    <td>{s.findings ? plural(s.findings, 'finding') : <span className="faint">None</span>}</td>
-                    <td className="when">{ago(s.started_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )
-        )}
       </section>
     </>
   );
@@ -135,6 +116,7 @@ export default function Devices() {
   const [only, setOnly] = useState('all');
   const [ksc, setKsc] = useState('');          // ok | warning | critical: from a KSC ring
   const [fails, setFails] = useState([]);      // check ids: devices failing all of them (from the check rings)
+  const [memory, setMemory] = useState(false); // only devices with memory changes waiting for a person
   const [page, setPage] = useState(1);
   const list = useRef(null);
   const s = data?.summary;
@@ -147,11 +129,12 @@ export default function Devices() {
       && (!group || d.group === group)
       && (only === 'all' || (only === 'critical' && d.critical) || (only === 'failing' && d.failed.length) || (only === 'silent' && d.not_reporting))
       && (!ksc || d.ksc_status === ksc)
-      && fails.every((f) => d.failed_ids.includes(f)));
+      && fails.every((f) => d.failed_ids.includes(f))
+      && (!memory || d.memory_waiting > 0));
     // From a ring: the weakest devices first.
     return ringFilter ? [...out].sort((a, b) => a.score - b.score || a.name.localeCompare(b.name)) : out;
-  }, [data, q, group, only, ksc, fails, ringFilter]);
-  useEffect(() => { setPage(1); }, [q, group, only, ksc, fails]);
+  }, [data, q, group, only, ksc, fails, ringFilter, memory]);
+  useEffect(() => { setPage(1); }, [q, group, only, ksc, fails, memory]);
   const shown = items.slice((page - 1) * PAGE, page * PAGE);
 
   // A ring click opens the list below with a short slide, and brings it into view.
@@ -163,7 +146,7 @@ export default function Devices() {
   const toggleFail = (c) => pick(() => setFails((v) => (v.includes(c) ? v.filter((x) => x !== c) : [...v, c])));
 
   if (id) return <DeviceDetail id={decodeURIComponent(id)} />;
-  const open = (d) => navigate(`/devices/${encodeURIComponent(d.device_id)}`);
+  const open = (d) => navigate(`/devices/${encodeURIComponent(d.device_id)}${memory && d.memory_waiting ? '?tab=memory' : ''}`);
   const n = s?.devices || 0;
   return (
     <>
@@ -206,6 +189,12 @@ export default function Devices() {
           {ksc && <button type="button" className="chip on" onClick={() => setKsc('')}>KSC {KSC_STATUS[ksc][0]}<Icon name="x" size={12} /></button>}
           {fails.map((f) => <button key={f} type="button" className="chip on" onClick={() => toggleFail(f)}>Failing: {labelOf[f] || f}<Icon name="x" size={12} /></button>)}
           {ringFilter && <button type="button" className="link" onClick={() => { setKsc(''); setFails([]); }}>Clear</button>}
+          {(s?.memory_waiting > 0 || memory) && (
+            <button type="button" className={`chip${memory ? ' on' : ''}`} aria-pressed={memory} onClick={() => setMemory((v) => !v)}
+              title="The agent suggested memory changes for these devices; a person approves or rejects them">
+              <Icon name="spark" size={13} color="var(--accent)" />Memory to review<span className="n">{s?.memory_waiting ?? 0}</span>
+            </button>
+          )}
         </div>
         <div className="search" style={{ width: 260 }}>
           <Icon name="search" size={14} />
@@ -226,7 +215,8 @@ export default function Devices() {
                 <tr key={d.device_id} className="click" tabIndex={0} onClick={() => open(d)} onKeyDown={(e) => { if (e.key === 'Enter') open(d); }}>
                   <td>
                     <div className="row" style={{ gap: 8, minWidth: 0 }}><span className="t1 ell">{d.name}</span>
-                      {d.critical && <span className="badge crit"><span className="dot" />Critical</span>}{d.not_reporting && <span className="badge warn"><span className="dot" />Not reporting</span>}</div>
+                      {d.critical && <span className="badge crit"><span className="dot" />Critical</span>}{d.not_reporting && <span className="badge warn"><span className="dot" />Not reporting</span>}
+                      {d.memory_waiting > 0 && <span className="badge accent" title="Memory changes waiting for a person"><Icon name="spark" size={11} />{d.memory_waiting} to review</span>}</div>
                     <div className="t2"><span className="ell">{d.group || 'No group'}</span>{d.ip && <span className="mono" style={{ color: 'var(--faint)' }}>{d.ip}</span>}</div>
                   </td>
                   <td><KscStatus value={d.ksc_status} reasons={d.ksc_reasons} /></td>

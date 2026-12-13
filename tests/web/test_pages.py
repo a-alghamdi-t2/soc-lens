@@ -10,23 +10,23 @@ def test_dashboard_numbers(db_url, data):
     with connect(db_url) as conn:
         d = views.dashboard(conn, INSTANCE, NOON)
     assert d["devices"] == {"total": 2, "critical": 2, "failing": 2, "not_reporting": 0, "avg_health": d["devices"]["avg_health"]}
-    assert d["incidents"]["open"] == 3
-    assert d["incidents"]["by_entry"] == {"rules": 1, "kaspersky": 1, "agent": 1}
+    assert d["incidents"]["open"] == 2
+    assert d["incidents"]["by_entry"] == {"rules": 1, "kaspersky": 1, "agent": 0}
     assert d["incidents"]["by_vendor"]["4"] == 2 and d["incidents"]["by_agent"]["3"] == 2
     assert d["actions_pending"] == 1
-    assert d["sweeps_today"] == {"runs": 2, "events": 12, "findings": 1, "incidents": 1}
+    # "Agent today" (12/10): the review 30 minutes ago counts; the one 14 hours ago was yesterday (NOON is midday)
+    assert d["agent_today"] == {"reviews": 1, "failed": 0, "looks_resolved": 1, "memory_waiting": 1,
+                                "memory_devices": 1, "open_incidents": 2}
+    assert "sweeps_today" not in d and "findings" not in d
     assert len(d["events_week"]["days"]) == 7 and 20 <= d["events_week"]["total"] <= 30
     assert sum(map(sum, d["heat"]["counts"])) == d["events_week"]["total"]
-    assert d["insight"]["id"] == data["sweep"]  # the latest sweep that found something
     assert [c["label"] for c in d["checks"]][0] == "Kaspersky app installed"
-    assert d["recent_incidents"][0]["tab"] == "agent"
 
 
 def test_incident_tabs_detail_and_search(site):
     app, admin, ids = site
     body = admin.get("/api/incidents").json()
-    assert body["counts"] == {"rules": 1, "kaspersky": 1, "agent": 1, "resolved": 1} and len(body["items"]) == 3
-    assert [i["id"] for i in admin.get("/api/incidents?tab=agent").json()["items"]] == [ids["agent"]]
+    assert body["counts"] == {"rules": 1, "kaspersky": 1, "agent": 0, "resolved": 1} and len(body["items"]) == 2
     assert [i["id"] for i in admin.get("/api/incidents?status=closed").json()["items"]] == [ids["closed"]]
     assert [i["id"] for i in admin.get("/api/incidents?q=EICAR").json()["items"]] == [ids["threat"]]
     for key in (f"INC-{ids['threat']}", f"inc{ids['threat']}", f"#{ids['threat']}"):  # the keys the pages show
@@ -35,8 +35,7 @@ def test_incident_tabs_detail_and_search(site):
     assert d["vendor_severity"] == 4 and d["agent_severity"] == 3 and len(d["events"]) == 2
     assert d["verdicts"][0]["recommended_action"] == "soc-lens: Full scan" and d["actions"][0]["status"] == "pending"
     assert d["actions"][0]["template_name"] == "soc-lens: Full scan"
-    a = admin.get(f"/api/incidents/{ids['agent']}").json()
-    assert [f["summary"] for f in a["findings"]] == ["Cloud reputation checks are off."]
+    assert "findings" not in d and "finding_id" not in d["actions"][0]
 
 
 def test_closing_needs_the_ability_and_is_logged(site, db_url):
@@ -56,29 +55,22 @@ def test_pages_are_checked(site):
     app, admin, ids = site
     analyst = analyst_for(app, admin)  # dashboard and incidents only
     assert analyst.get("/api/dashboard").status_code == 200
-    assert analyst.get("/api/sweeps").status_code == 403
+    assert analyst.get("/api/sweeps").status_code == 404  # sweeps were removed (12/10)
     assert analyst.get("/api/devices").status_code == 403
     assert client_for(app).get("/api/incidents").status_code == 401
 
 
-def test_sweeps_and_devices(site):
+def test_devices_and_their_memory(site):
     app, admin, ids = site
-    sweeps = admin.get("/api/sweeps").json()
-    assert [s["id"] for s in sweeps["items"]][:2] == [ids["quiet"], ids["sweep"]]
-    first = next(s for s in sweeps["items"] if s["id"] == ids["sweep"])
-    assert (first["memory_waiting"], first["memory_saved"]) == (1, 0)  # the memory column (12/05)
-    assert [s["id"] for s in admin.get("/api/sweeps?show=findings").json()["items"]] == [ids["sweep"]]
-    assert [s["id"] for s in admin.get("/api/sweeps?show=memory").json()["items"]] == [ids["sweep"]]
-    assert {d["name"] for d in sweeps["devices"]} == {"KSC-SRV", "LAB-PC01"}
-    assert admin.get(f"/api/sweeps?device={SRV}").json()["items"][0]["id"] == ids["quiet"]
-    s = admin.get(f"/api/sweeps/{ids['sweep']}").json()
-    assert s["device_name"] == "LAB-PC01" and s["findings"][0]["incident_id"] == ids["agent"]
     devices = admin.get("/api/devices").json()
     assert {d["name"] for d in devices["items"]} == {"KSC-SRV", "LAB-PC01"} and devices["groups"] == ["Managed devices"]
+    waiting = {d["name"]: d["memory_waiting"] for d in devices["items"]}
+    assert waiting == {"KSC-SRV": 0, "LAB-PC01": 1}  # the "Memory to review" filter (12/10)
+    assert (devices["summary"]["memory_waiting"], devices["summary"]["memory_devices"]) == (1, 1)
     d = admin.get(f"/api/devices/{PC}").json()
-    assert d["facts"][0]["text"].startswith("Lab test machine")
+    assert d["facts"][0]["text"].startswith("Lab test machine") and "sweeps" not in d
     assert any(not c["passed"] and c["id"] == "protection_running" for c in d["checks"])
-    assert {i["id"] for i in d["incidents"]} >= {ids["threat"], ids["agent"]}
+    assert {i["id"] for i in d["incidents"]} >= {ids["threat"], ids["rule"]}
     assert admin.get("/api/devices/nope").status_code == 400
 
 
@@ -109,7 +101,7 @@ def test_menu_counts_follow_the_pages(site):
     app, admin, ids = site
     assert admin.get("/api/me").json()["instance"] == INSTANCE
     c = admin.get("/api/counts").json()
-    assert c["incidents_open"] == 3 and c["actions_waiting"] == 1 and "last_event_saved" in c
+    assert c["incidents_open"] == 2 and c["actions_waiting"] == 1 and "last_event_saved" in c
     analyst = analyst_for(app, admin, pages=["dashboard"])
     c = analyst.get("/api/counts").json()
     assert c["incidents_open"] is None and c["actions_waiting"] is None  # no Incidents or Actions page
@@ -124,8 +116,6 @@ def test_agent_thinks_resolved_close_or_dismiss(site):
     only = admin.get("/api/incidents?resolved=1").json()  # the "Looks resolved" filter (12/05)
     assert [i["id"] for i in only["items"]] == [ids["rule"]] and only["counts"]["resolved"] == 1
     assert admin.get("/api/incidents?status=closed&resolved=1").json()["items"] == []
-    sweep = admin.get(f"/api/sweeps/{ids['sweep']}").json()
-    assert [(r["incident_id"], r["status"]) for r in sweep["resolves"]] == [(ids["rule"], "open")]
     analyst = analyst_for(app, admin, pages=["incidents"])  # can see it, can't close
     url = f"/api/incidents/{ids['rule']}/resolve/{ids['suggestion']}"
     assert analyst.post(f"{url}/accept").status_code == 403
@@ -162,15 +152,12 @@ def test_agent_memory_waits_for_approval(site):
                                 "decision": "approved"}
 
 
-def test_approve_with_edited_wording_shows_on_the_sweep(site):
+def test_approve_with_edited_wording(site):
     app, admin, ids = site
-    sweep = admin.get(f"/api/sweeps/{ids['sweep']}").json()["memory"]
-    assert [(p["id"], p["status"]) for p in sweep["suggested"]] == [(ids["proposal"], "waiting")]
-    assert [f["text"] for f in sweep["facts"]] == ["Lab test machine; EICAR tests are expected."]
     admin.post(f"/api/memory/{ids['proposal']}/approve", json={"text": "Updates fail off the office network."})
-    sweep = admin.get(f"/api/sweeps/{ids['sweep']}").json()["memory"]
-    assert sweep["suggested"][0]["status"] == "approved" and sweep["suggested"][0]["decided_by"] == ADMIN
-    assert "Updates fail off the office network." in [f["text"] for f in sweep["facts"]]
+    device = admin.get(f"/api/devices/{PC}").json()
+    assert device["proposals"] == [] and "Updates fail off the office network." in [f["text"] for f in device["facts"]]
+    assert admin.get("/api/devices").json()["summary"]["memory_waiting"] == 0
 
 
 def test_people_edit_lock_and_delete_facts(site):

@@ -204,51 +204,39 @@ function NeedsYou({ user, can }) {
   );
 }
 
-// The agent's latest sweep findings, one at a time (or the latest sweep summary when there are none).
-function Insight({ findings, sweep, today, can }) {
-  const slides = findings.length ? findings : sweep ? [{ ...sweep, summaryOnly: true }] : [];
-  const [at, setAt] = useState(0);
-  const [hold, setHold] = useState(false);
-  useEffect(() => {
-    if (slides.length < 2 || hold) return undefined;
-    const t = setInterval(() => setAt((x) => (x + 1) % slides.length), 9000);
-    return () => clearInterval(t);
-  }, [slides.length, hold]);
-  const go = (d) => setAt((x) => (x + d + slides.length) % slides.length);
-  const f = slides[Math.min(at, slides.length - 1)];
+// "Agent today" (12/10): what the incident agent did since midnight and what waits for a person, each a link.
+// (Alerts and their numbers come with the Alerts page, batch 5.)
+function AgentToday({ t, can }) {
+  const rows = [
+    ['spark', 'Incident reviews today', t.reviews, t.failed ? `${t.failed} failed` : null, null],
+    ['check', 'Looks resolved', t.looks_resolved, 'waiting for a person to close or dismiss', can('incidents') ? '/incidents?resolved=1' : null],
+    ['inbox', 'Memory to review', t.memory_waiting, t.memory_devices ? `on ${plural(t.memory_devices, 'device')}` : null, can('devices') ? '/devices' : null],
+    ['incidents', 'Open incidents', t.open_incidents, null, can('incidents') ? '/incidents' : null],
+  ];
   return (
-    <div className="card insight" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <span className="row" style={{ gap: 8, fontWeight: 600 }}><Icon name="spark" size={15} color="var(--accent)" />{f?.summaryOnly ? 'Latest sweep' : 'Agent findings'}</span>
-        {slides.length > 1 && (
-          <span className="pager">{at + 1} of {slides.length}
-            <button type="button" className="icon-btn" aria-label="Previous finding" onClick={() => go(-1)}><Icon name="back" size={14} /></button>
-            <button type="button" className="icon-btn" aria-label="Next finding" onClick={() => go(1)}><Icon name="chevron" size={14} /></button>
-          </span>
-        )}
+    <section className="card insight" aria-label="Agent today">
+      <span className="row" style={{ gap: 8, fontWeight: 600 }}><Icon name="spark" size={15} color="var(--accent)" />Agent today</span>
+      <div className="agent-today">
+        {rows.map(([icon, label, n, note, to]) => {
+          const body = (
+            <>
+              <span className="at-icon"><Icon name={icon} size={14} /></span>
+              <span className="col" style={{ gap: 2, minWidth: 0 }}>
+                <span className="at-label">{label}</span>
+                {note && <span className="small faint ell">{note}</span>}
+              </span>
+              <span className="at-num">{n.toLocaleString('en-US')}</span>
+            </>
+          );
+          return to ? <Link key={label} to={to} className="at-row click">{body}</Link> : <div key={label} className="at-row">{body}</div>;
+        })}
       </div>
-      {!f ? <p className="text">No sweep findings yet. They appear once the collector runs with the agent turned on.</p> : (
-        <div key={f.id} className="slide">
-          <div className="title">{f.summaryOnly ? (f.device_name || 'Sweep') : f.title}</div>
-          {!f.summaryOnly && (
-            <div className="row wrap small muted" style={{ gap: 14 }}>
-              <ASev value={f.severity} />{f.device_name && <Device name={f.device_name} size={13} />}<span>{ago(f.started_at)}</span>
-            </div>
-          )}
-          <p className="text">{f.summary}</p>
-          <div className="row wrap" style={{ gap: 8 }}>
-            {!f.summaryOnly && f.incident_id && can('incidents') && <Link to={`/incidents?status=all&id=${f.incident_id}`} className="btn sm">Open incident</Link>}
-            {can('sweeps') && <Link to={`/sweeps?id=${f.summaryOnly ? f.id : f.run_id}`} className="btn sm">View sweep</Link>}
-          </div>
-        </div>
-      )}
-      {today && <span className="small faint">Today: {plural(today.runs, 'sweep')}, {plural(today.findings, 'finding')}</span>}
-    </div>
+    </section>
   );
 }
 
 function SourceBar({ counts }) {
-  const keys = ['kaspersky', 'rules', 'agent'].filter((k) => k !== 'rules' || counts.rules > 0);  // our rules make notifications now
+  const keys = ['kaspersky', 'rules', 'agent'].filter((k) => k === 'kaspersky' || counts[k] > 0);  // rules make notifications now; sweeps (Agent) are gone
   const total = keys.reduce((s, k) => s + counts[k], 0);
   return (
     <div className="col gap8" style={{ width: '100%' }}>
@@ -300,7 +288,7 @@ export default function Dashboard() {
           </section>
         </div>
         <div className="stack">
-          <Insight findings={d.findings} sweep={d.insight} today={d.sweeps_today} can={can} />
+          <AgentToday t={d.agent_today} can={can} />
           <section className="card" aria-label="Device health">
             <div className="card-h"><h2>Device health</h2>{can('devices') && <Link to="/devices" className="link">Devices<Icon name="chevron" size={13} /></Link>}</div>
             {d.device_list.length === 0 && <Empty text="No devices yet." />}

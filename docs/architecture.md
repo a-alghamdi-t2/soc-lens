@@ -760,3 +760,12 @@ Rules so far:
 - **Click a ring** (KSC status or a check) to show only those devices; the list slides in under the rings, weakest health first. Several check rings combine (devices failing all of them), and a KSC ring combines with them. Chips above the list clear them. The list shows 50 per page.
 - **KSC status column** (OK / Warning / Critical) next to our health; KSC's reasons on hover and in the device page ("KSC says"), decoded from KLHST_WKS_STATUS_MASK (`source_kaspersky/ksc_status.py`).
 - **Checks:** "Antivirus installed" is now **"Kaspersky app installed"** (fails with "Kaspersky app not installed"). New check **"Network Agent installed"** (KLHST_WKS_STATUS bit 2), off by default so saved weights still add up; a check added after the setting was saved loads as off (weight 0) until someone turns it on.
+
+## Batch 4 (12/10): the sweep agent is removed
+
+- **Two agents now:** the **incident agent** (reviews each open Kaspersky or rule incident; gives its own severity; says when another open incident looks resolved; proposes memory changes for the device) and the **chat agent**. The sweep (reviewing every device's new events in batches) is gone, with its timer, prompt, answer shape, settings (batch size, sweep interval, "finding opens an incident" severity, ignored login accounts), the Sweeps page and the chat's `list_sweeps`.
+- **Collector:** with `--agent` it reviews right after a cycle that saved events, and while reviews are waiting (the per-cycle cap or a retry) it looks again every 2 minutes (`collect.AgentTimer.PENDING_EVERY`).
+- **Memory review** is on the Devices page: a "Memory to review" chip (devices with changes waiting) and a "N to review" badge per device; the device page opens on "What soc-lens remembers".
+- **Overview:** the "Agent findings" card is now **"Agent today"**: reviews today, looks resolved, memory to review, open incidents (alerts come with batch 5).
+- **Migration 0004** (agreed 12/10): deletes the incidents sweeps opened (entry A) with their reviews, every sweep run with its findings and tool calls, the sweeps' waiting action suggestions; drops `sweep_findings`, `device_reviews`, `actions.finding_id`, `agent_runs.summary`; removes "sweeps" from people's pages and the sweep settings from the saved agent setting. Device memory stays. The rollback puts the tables back empty.
+- **Trade-off (noted 12/09):** events no rule turns into an incident are no longer read by an agent; new rules (batch 5) and the Events page cover part of that.

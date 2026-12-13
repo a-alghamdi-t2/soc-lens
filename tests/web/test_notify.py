@@ -62,7 +62,7 @@ def test_one_email_for_the_matching_incidents_then_quiet(conn, data):
 def test_thresholds_and_sources(conn, data):
     now = datetime.now(timezone.utc)
     assert {i["id"] for i in N.due_incidents(conn, INSTANCE, on(min_kaspersky_severity=2, min_agent_severity=0), now)} \
-        == {data["threat"], data["agent"]}
+        == {data["threat"]}
     assert data["rule"] in {i["id"] for i in N.due_incidents(  # a setting saved before 12/03 can still include rules
         conn, INSTANCE, on(sources=["rules"], min_kaspersky_severity=2, min_agent_severity=0), now)}
     assert N.due_incidents(conn, INSTANCE, on(sources=["agent"]), now) == []

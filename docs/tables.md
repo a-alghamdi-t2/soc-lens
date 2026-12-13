@@ -14,7 +14,7 @@ Words used below:
 | What we collect | `events`, `devices`, `checkpoints` |
 | Grouping | `incidents`, `incident_events` |
 | Settings | `settings`, `settings_changes` |
-| Investigation agent | `agent_runs`, `verdicts`, `sweep_findings`, `tool_calls`, `device_reviews`, `device_facts`, `device_fact_history` |
+| Investigation agent | `agent_runs`, `verdicts`, `tool_calls`, `device_facts`, `device_fact_history` (`sweep_findings` and `device_reviews` were dropped with the sweeps by migration 0004, 12/10) |
 | Actions | `actions` |
 | Web app | `users`, `invites`, `sessions`, `notifications` |
 | Migration tool | `_yoyo_*` tables (yoyo's own record of what was applied; don't edit) |
@@ -100,7 +100,7 @@ Events grouped by a rule, or opened by the agent's sweep. No severity of our own
 | id | Incident number (#12) |
 | rule_id | Which rule: threat, threat_spread, update_failed, vendor_critical, agent_finding |
 | group_key | What its events share, e.g. device + SHA256 |
-| entry_point | A: found by the agent's sweep, B: our rules, C: Kaspersky's own alerts |
+| entry_point | B: our rules, C: Kaspersky's own alerts (A, the old sweep findings, were deleted by migration 0004) |
 | title | Worked out from its events, e.g. "EICAR-Test-File on LAB-PC01 (removed)" |
 | vendor_severity | Kaspersky's highest severity among its events (1–4) |
 | agent_severity | The agent's judgement from its latest review (1–4); empty = not reviewed |
@@ -178,14 +178,13 @@ One agent run: an incident review, or a sweep of one device's batch.
 |---|---|
 | id | Run number |
 | device_id | The device key |
-| trigger | incident or sweep |
+| trigger | incident (sweeps were removed, 12/10) |
 | incident_id | The incident reviewed (incident runs) |
 | first_event_id / last_event_id / event_count | The events given to it (our ids) |
 | model | e.g. openai/gpt-oss-120b |
 | prompt_tokens / completion_tokens | Input / output tokens, summed over all the run's calls to Groq (output includes the model's hidden thinking) |
 | status | running, ok, failed (Groq or a crash), rejected (answer broke the checks twice) |
 | error | Why it failed or was rejected |
-| summary | Sweeps: the summary of the whole batch |
 | started_at / finished_at | Times |
 
 ### verdicts
@@ -309,7 +308,7 @@ Actions on devices: requested, approved by a person, run in KSC by copying a tem
 | device_ids / device_names | Target devices |
 | reason | Why |
 | requested_by / requested_at | An analyst's name or agent; when |
-| agent_run_id / finding_id / incident_id | The run and sweep finding that suggested it; its incident |
+| agent_run_id / incident_id | The review that suggested it; its incident (finding_id dropped by migration 0004) |
 | status | pending, approved, rejected, in_progress, done, failed |
 | decided_by / decided_at / decision_note | Who approved or rejected it, when, note |
 | ksc_task_id | Our copy in KSC |
@@ -333,7 +332,7 @@ People who can sign in. The first admin comes from .env once; everyone else by i
 | name | Shown in the app |
 | password_hash | argon2 hash; the password itself is never stored |
 | is_admin | Can open every page, do everything, and manage users |
-| pages | Pages they may open (dashboard, incidents, sweeps, devices, actions, changelog). New people: dashboard, incidents |
+| pages | Pages they may open (dashboard, incidents, notifications, devices, actions, changelog, database). New people: dashboard, incidents |
 | abilities | What they may do. Settings: view_settings (see, read-only), settings_collection, settings_health, settings_agent, settings_actions, settings_notifications (change one section each; changing includes seeing). Work: request_actions, approve_actions, close_incidents, device_memory, incident_emails = "Get emails". `change_settings` was split by migration 0002 (12/10): whoever had it got all seven settings abilities, and whoever had the Actions page got request_actions |
 | email_incidents / email_weekly | Their own choice (Account page): incident emails, weekly report. Used only if they are admin or have "Get emails" |
 | disabled | Turned off: cannot sign in, signed out at once |

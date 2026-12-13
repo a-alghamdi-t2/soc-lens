@@ -13,8 +13,8 @@ from soc_core.agent_settings import AgentSettings
 from soc_core.incidents import group_new_events
 from soc_core.llm import ChatResponse, GroqModel, ModelError, ScriptedModel, ToolCall, ssl_context
 from soc_core.memory import FactError, active_facts, add_fact, analyst_update, decide_proposal, waiting_proposals
-from source_kaspersky.agent import IncidentVerdict, SweepAnswer, incident_prompt, parse_answer, run_agent, sweep_prompt
-from source_kaspersky.agent_context import context_for_device, context_for_incident
+from source_kaspersky.agent import IncidentVerdict, incident_prompt, parse_answer, run_agent
+from source_kaspersky.agent_context import context_for_incident
 from source_kaspersky.collector import collect_once
 from source_kaspersky.fake import FakeKsc
 from source_kaspersky.rules import KasperskyRules
@@ -73,10 +73,6 @@ def test_parse_answer():
                                '"colour": "red"}', IncidentVerdict)
     assert any(p.startswith("severity") for p in problems) and any("recommended_action" in p for p in problems)
     assert any(p.startswith("colour") for p in problems)
-    s, problems = parse_answer('{"summary": "routine", "findings": [], "memory_changes": []}', SweepAnswer)
-    assert s.findings == [] and not problems
-    _, problems = parse_answer('{"summary": "x", "findings": [{"severity": 5, "summary": "y"}]}', SweepAnswer)
-    assert any(p.startswith("findings.0.severity") for p in problems) and any("findings.0.title" in p for p in problems)
 
 
 def _http_error(code, retry_after=None):
@@ -230,7 +226,7 @@ def test_memory_changes_wait_for_approval(lab, zip_scan):
     old = add_fact(lab, "kaspersky", "lab", LAB_PC01, "Old note", [ids[0]], "agent", 30, NOW)
     lab.commit()
     ctx = context_for_incident(lab, "lab", zip_scan.incident_id, SETTINGS, NOW)
-    for prompt in (incident_prompt(SETTINGS), sweep_prompt(SETTINGS)):
+    for prompt in (incident_prompt(SETTINGS),):
         memory = prompt.split("## Laptop memory")[1].split("##")[0].lower()
         assert "approv" not in memory and "wait" not in memory  # the agent isn't told
     model = ScriptedModel([answer(**good(ctx, memory_changes=[
@@ -262,8 +258,7 @@ def test_out_of_output_room_fails_clearly(lab, zip_scan):
 
 
 def test_prompts_name_nothing_from_the_lab():
-    from source_kaspersky.agent import incident_prompt, sweep_prompt
-    for text in (incident_prompt(SETTINGS), sweep_prompt(SETTINGS)):
+    for text in (incident_prompt(SETTINGS),):
         for lab_detail in ("EICAR", "LAB-PC01", "KSC-SRV", "2026-11-2", "Windows Update", "249", "eicar"):
             assert lab_detail not in text, lab_detail
 
@@ -278,69 +273,18 @@ def test_model_error_marks_the_run_failed(lab, zip_scan):
 @needs_db
 def test_caller_work_is_in_the_same_transaction(lab, zip_scan):
     def also(conn, run_id, verdict):
-        conn.execute("INSERT INTO device_reviews VALUES ('kaspersky', 'lab', %s, 1, now())", (LAB_PC01,))
-        raise RuntimeError("bookmark step failed")
+        conn.execute("INSERT INTO settings (key, value, updated_by) VALUES ('test', '{}', 'x')")
+        raise RuntimeError("caller step failed")
 
     r = run_agent(lab, ScriptedModel([answer(**good(zip_scan))]), "lab", zip_scan, SETTINGS, NOW, also)
-    assert r.status == "failed" and "bookmark step failed" in r.error
-    assert lab.execute("SELECT (SELECT count(*) FROM verdicts), (SELECT count(*) FROM device_reviews), "
+    assert r.status == "failed" and "caller step failed" in r.error
+    assert lab.execute("SELECT (SELECT count(*) FROM verdicts), (SELECT count(*) FROM settings WHERE key = 'test'), "
                        "(SELECT count(agent_severity) FROM incidents)").fetchone() == (0, 0, 0)
 
 
 def ksc(conn, number):
     """Our event id for a KSC event number."""
     return conn.execute("SELECT id FROM events WHERE source_event_id = %s", (number,)).fetchone()[0]
-
-
-def finding(conn, severity=2, numbers=(224, 225), **extra):
-    f = {"severity": severity, "title": "Windows Update cannot reach its server (LAB-PC01)",
-         "summary": "The vulnerability scan could not resolve the update server name.",
-         "timeline": [{"time": "2026-11-24 19:00:01", "what": "Name not resolved", "event_ids": [ksc(conn, n) for n in numbers]}],
-         "recommended_action": "check_with_it", "links": []}
-    f.update(extra)
-    return f
-
-
-@needs_db
-def test_quiet_sweep_has_no_findings(lab):
-    ctx = context_for_device(lab, "lab", "KSC-SRV", SETTINGS, NOW)
-    model = ScriptedModel([answer(summary="Routine KSC server activity.", findings=[], memory_changes=[])])
-    r = run_agent(lab, model, "lab", ctx, SETTINGS, NOW)
-    assert r.status == "ok" and r.answer.findings == []
-    system = model.requests[0]["messages"][0]["content"]
-    assert "This review: a device's new events (a sweep)" in system and "own severity" in system
-    assert "Review this device's new events" in model.requests[0]["messages"][1]["content"]
-    assert lab.execute("SELECT summary, status FROM agent_runs").fetchone() == ("Routine KSC server activity.", "ok")
-    assert lab.execute("SELECT count(*) FROM verdicts").fetchone() == (0,)  # sweeps don't write verdicts
-
-
-@needs_db
-def test_sweep_findings_each_with_its_own_severity(lab):
-    ctx = context_for_device(lab, "lab", "LAB-PC01", SETTINGS, NOW)
-    licence = finding(lab, 1, (292,), title="Licence covers components not installed (LAB-PC01)",
-                      recommended_action="none")
-    r = run_agent(lab, ScriptedModel([answer(summary="Deployment, updates, three EICAR tests; two things stood out.",
-                                             findings=[finding(lab), licence], memory_changes=[])]),
-                  "lab", ctx, SETTINGS, NOW)
-    assert r.status == "ok"
-    rows = lab.execute("SELECT seq, severity, title, recommended_action, incident_id FROM sweep_findings ORDER BY seq"
-                       ).fetchall()
-    assert rows == [(1, 2, "Windows Update cannot reach its server (LAB-PC01)", "check_with_it", None),
-                    (2, 1, "Licence covers components not installed (LAB-PC01)", "none", None)]
-
-
-@needs_db
-def test_sweep_finding_checks(lab):
-    ctx = context_for_device(lab, "lab", "LAB-PC01", SETTINGS, NOW)
-    only_in_incident = finding(lab, 3, (249, 252), title="EICAR again")  # already incident #...: not a finding alone
-    no_timeline = finding(lab, timeline=[], title="")
-    bad = answer(summary="x", findings=[only_in_incident, no_timeline], memory_changes=[])
-    model = ScriptedModel([bad, bad])
-    r = run_agent(lab, model, "lab", ctx, SETTINGS, NOW)
-    assert r.status == "rejected"
-    assert "findings[0].cites no event of this batch that is not already in an incident" in r.error
-    assert "findings[1].title is empty" in r.error and "findings[1].timeline is empty" in r.error
-    assert lab.execute("SELECT count(*) FROM sweep_findings").fetchone() == (0,)
 
 
 # ---------- agent step 2 ----------
@@ -354,7 +298,7 @@ def test_incident_review_is_told_to_look_after_the_incident(lab, zip_scan):
     assert "Your tools can look this up" in system and "get_events" not in system.split("## This review")[1]
     assert "Causes come before their effects" in system
     assert "after the incident" not in task  # no extra task line (decided 12/02)
-    assert "after the incident's last event" not in sweep_prompt(SETTINGS)  # sweeps aren't told to
+    assert "sweep" not in system.lower() and '"findings"' not in system  # sweeps were removed (12/10)
 
 
 @needs_db
@@ -382,11 +326,6 @@ def test_resolves_are_checked_and_saved_for_a_person(lab, zip_scan):
     rows = lab.execute("SELECT run_id, incident_id, reason, event_ids, status FROM resolve_suggestions").fetchall()
     assert rows == [(r.run_id, me, "The file was deleted.", [last], "open")]
     assert lab.execute("SELECT status FROM incidents WHERE id = %s", (me,)).fetchone() == ("open",)  # code closes nothing
-
-
-def test_good_news_is_not_a_finding():
-    text = sweep_prompt(SETTINGS)
-    assert "Good news is not a finding" in text and '"resolves"' in text
 
 
 @needs_db

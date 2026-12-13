@@ -1,4 +1,4 @@
-"""API for the pages that show data (step 8b): dashboard, incidents, sweeps, devices, and the Ask bar.
+"""API for the pages that show data (step 8b): dashboard, incidents, devices, and the Ask bar.
 Each route checks that the person may open the page it belongs to."""
 
 from datetime import datetime
@@ -136,8 +136,8 @@ def decide_resolve(incident_id: int, suggestion_id: int, decision: str, request:
 
 
 def _memory_user(user: User) -> None:
-    """Device memory is shown on the Devices and Sweeps pages; changing it needs "Device memory"."""
-    if not (user.can_open("devices") or user.can_open("sweeps")):
+    """Device memory is shown on the Devices page; changing it needs "Device memory"."""
+    if not user.can_open("devices"):
         raise HTTPException(403, "You do not have access to this page.")
 
 
@@ -164,17 +164,6 @@ def remove_fact(fact_id: int, request: Request, user: User = Depends(need_abilit
                 conn: psycopg.Connection = Depends(db)):
     _memory_user(user)
     return views.delete_fact(conn, _instance(request), fact_id, user.email, _now())
-
-
-@router.get("/sweeps")
-def get_sweeps(request: Request, device: str | None = None, show: str = "all", page: int = 1, _: User = Depends(need_page("sweeps")),
-               conn: psycopg.Connection = Depends(db)):
-    return views.sweeps_list(conn, _instance(request), _now(), device or None, show=show, page=page)
-
-
-@router.get("/sweeps/{run_id}")
-def get_sweep(run_id: int, request: Request, _: User = Depends(need_page("sweeps")), conn: psycopg.Connection = Depends(db)):
-    return views.sweep_detail(conn, _instance(request), run_id, _now())
 
 
 @router.get("/devices")

@@ -106,7 +106,7 @@ export default function Shell() {
         <header className={`top${scrolled ? ' scrolled' : ''}`}>
           {canAsk && (
             <button type="button" className="ask-open" onClick={() => setAsking(true)}>
-              <Icon name="spark" size={15} /><span className="ell">Ask soc-lens about devices, incidents or sweeps</span><span className="kbd hide-sm">Ctrl K</span>
+              <Icon name="spark" size={15} /><span className="ell">Ask soc-lens about devices, incidents or events</span><span className="kbd hide-sm">Ctrl K</span>
             </button>
           )}
           <span className="spacer" />

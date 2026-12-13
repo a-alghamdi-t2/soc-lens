@@ -5,7 +5,7 @@ import { useAuth } from '../auth.jsx';
 import Icon from './Icon.jsx';
 import { toast } from './Toast.jsx';
 
-// Actions shown where the agent suggested them (a sweep finding, an incident). A waiting one can be approved
+// Actions shown where the agent suggested them (an incident). A waiting one can be approved
 // or rejected right here; it is the same request as on the Actions page.
 
 export const ACTION_STATUS = {

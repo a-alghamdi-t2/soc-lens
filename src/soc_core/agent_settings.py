@@ -10,10 +10,6 @@ SETTING_KEY = "agent"
 class AgentSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    batch_size: int = Field(50, ge=1, le=500)  # events per call
-    sweep_interval_minutes: int = Field(10, ge=1)
-    incident_min_severity: int = Field(2, ge=1, le=4)  # a sweep finding at or above this opens an incident
-    ignored_login_accounts: list[str] = []  # login audits from these accounts are left out of the sweep
     fact_recent_days: int = Field(30, ge=1)  # how long a recent fact lasts
     facts_need_approval: bool = True  # the agent's memory changes wait for a person (not told to the agent)
     max_tool_calls: int = Field(10, ge=0)  # per run
@@ -25,9 +21,16 @@ class AgentSettings(BaseModel):
     display_timezone: str = "Asia/Riyadh"  # times shown to the agent (stored in UTC)
 
 
+# Settings of the sweep, removed on 12/10 (batch 4). Migration 0004 deletes them from the saved setting;
+# loading also leaves them out, so an older saved setting still loads.
+REMOVED = ("batch_size", "sweep_interval_minutes", "incident_min_severity", "ignored_login_accounts")
+
+
 def load_agent_settings(conn) -> AgentSettings:
     value = get_setting(conn, SETTING_KEY)
-    return AgentSettings() if value is None else AgentSettings.model_validate(value)
+    if value is None:
+        return AgentSettings()
+    return AgentSettings.model_validate({k: v for k, v in value.items() if k not in REMOVED})
 
 
 def save_agent_settings(conn, settings: AgentSettings, changed_by: str) -> None:

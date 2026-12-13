@@ -12,8 +12,8 @@ scale to zero between saves (Free plan: 100 CU-hours a month, suspends after 5 i
 - one KSC login kept for the whole loop (each login is an audit event on KSC)
 - the database connection is opened for a cycle that saves, then closed
 - with --agent: after a cycle that saved events, the agent reviews new or changed incidents right
-  away, and sweeps devices with new events every `sweep_interval_minutes` (agent_loop.py). It also
-  wakes for a sweep that is due or a retry that is waiting, never just to look.
+  away (agent_loop.py). When reviews are left over (the per-cycle cap, or a retry waiting) it looks
+  again every AgentTimer.PENDING_EVERY seconds, never just to look.
 - with --actions: follows approved and running actions every cycle while one is active (KSC each
   cycle, the database when something changed), and deletes each finished action's KSC copy once the
   collector has saved the run's last event. With nothing active it looks only when the database is
@@ -32,7 +32,6 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from soc_core.console import utf8_output
-from soc_core.agent_settings import load_agent_settings
 from soc_core.db import connect
 from soc_core.incidents import GroupingSummary, group_new_events
 from soc_core.settings import get_settings
@@ -101,35 +100,31 @@ def make_model():
                      core.groq_max_completion_tokens)
 
 
-def run_agent_step(model, db_url: str, instance: str, sweep: bool) -> StepSummary:
+def run_agent_step(model, db_url: str, instance: str) -> StepSummary:
     with connect(db_url) as conn:
-        a = agent_step(conn, model, instance, utc_now(), sweep)
-    log.info("agent: %s incident reviews, %s sweep runs, %s failed, %s new devices, incidents opened %s%s",
-             a.incident_runs, a.sweep_runs, a.failed, a.new_devices, a.incidents_opened or "none",
+        a = agent_step(conn, model, instance, utc_now())
+    log.info("agent: %s incident reviews, %s failed%s", a.incident_runs, a.failed,
              "; work waiting" if a.pending else "")
     return a
 
 
 class AgentTimer:
-    """When the agent should run inside the loop, without waking the database just to look."""
+    """When the agent should run inside the loop, without waking the database just to look: after a cycle
+    that saved events, and while reviews are waiting, every PENDING_EVERY seconds. The first step runs at once
+    (incidents left from before a restart)."""
 
-    def __init__(self, sweep_every: float):
-        self.sweep_every = sweep_every
-        self.last_sweep = None  # monotonic time; None = never (the first step sweeps)
-        self.unswept = True  # events were saved since the last sweep
-        self.pending = False  # a retry or unfinished work is waiting
+    PENDING_EVERY = 120
 
-    def decide(self, now: float, saved_new: bool) -> tuple[bool, bool]:
-        """(run a step, include the sweep)."""
-        self.unswept = self.unswept or saved_new
-        sweep_due = self.last_sweep is None or now - self.last_sweep >= self.sweep_every
-        sweep = sweep_due and (self.unswept or self.pending)
-        return saved_new or sweep, sweep
+    def __init__(self):
+        self.last_run = None  # monotonic time; None = never
+        self.pending = True
 
-    def done(self, now: float, swept: bool, pending: bool) -> None:
-        if swept:
-            self.last_sweep, self.unswept = now, False
-        self.pending = pending
+    def decide(self, now: float, saved_new: bool) -> bool:
+        due = self.last_run is None or now - self.last_run >= self.PENDING_EVERY
+        return saved_new or (self.pending and due)
+
+    def done(self, now: float, pending: bool) -> None:
+        self.last_run, self.pending = now, pending
 
 
 def run_actions_step(source, db_url: str, instance: str, collector_bookmark: int | None) -> bool:
@@ -199,16 +194,14 @@ def loop(event_source: str, db_url: str, instance: str, every: int, devices_ever
                     last_devices = started
             if model is not None:
                 if timer is None:
-                    with connect(db_url) as conn:
-                        timer = AgentTimer(load_agent_settings(conn).sweep_interval_minutes * 60)
-                run_step, sweep = timer.decide(started, saved_new)
-                if run_step:
+                    timer = AgentTimer()
+                if timer.decide(started, saved_new):
                     try:  # the agent failing must never stop collecting
-                        a = run_agent_step(model, db_url, instance, sweep)
-                        timer.done(started, sweep, a.pending)
+                        a = run_agent_step(model, db_url, instance)
+                        timer.done(started, a.pending)
                     except Exception:
-                        log.exception("Agent step failed; will try again at the next sweep")
-                        timer.done(started, False, True)
+                        log.exception("Agent step failed; will try again in %s s", AgentTimer.PENDING_EVERY)
+                        timer.done(started, True)
             if actions:
                 try:  # a template problem must never stop collecting
                     templates.check(source, db_url, instance)
@@ -261,9 +254,8 @@ def main():
     for w in s.warnings:
         print(f"WARNING: {w}")
     if model is not None:
-        a = run_agent_step(model, db_url, instance, sweep=True)
-        print(f"Agent: {a.incident_runs} incident reviews, {a.sweep_runs} sweep runs, {a.failed} failed, "
-              f"{a.new_devices} new devices, incidents opened {a.incidents_opened or 'none'}")
+        a = run_agent_step(model, db_url, instance)
+        print(f"Agent: {a.incident_runs} incident reviews, {a.failed} failed")
 
 
 if __name__ == "__main__":

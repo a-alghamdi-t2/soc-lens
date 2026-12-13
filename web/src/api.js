@@ -33,7 +33,6 @@ export const MENU = [
   { key: 'dashboard', label: 'Overview', path: '/dashboard', icon: 'dashboard', group: 'Monitor' },
   { key: 'incidents', label: 'Incidents', path: '/incidents', icon: 'incidents', group: 'Monitor' },
   { key: 'notifications', label: 'Notifications', path: '/notifications', icon: 'bell', group: 'Monitor' },
-  { key: 'sweeps', label: 'Sweeps', path: '/sweeps', icon: 'sweeps', group: 'Monitor' },
   { key: 'devices', label: 'Devices', path: '/devices', icon: 'devices', group: 'Monitor' },
   { key: 'actions', label: 'Actions', path: '/actions', icon: 'actions', group: 'Respond' },
   { key: 'changelog', label: 'Change log', path: '/changelog', icon: 'changelog', group: 'Respond' },
@@ -76,10 +75,9 @@ export function when(iso) {
   return new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-// Short keys shown in lists: INC-23, ACT-4, RUN-12.
+// Short keys shown in lists: INC-23, ACT-4.
 export const incKey = (id) => `INC-${id}`;
 export const actKey = (id) => `ACT-${id}`;
-export const runKey = (id) => `RUN-${id}`;
 export const ntfKey = (id) => `NTF-${id}`;
 
 // The menu's numbers update right after a change (not only every minute).
@@ -93,7 +91,7 @@ export const AGENT_COLOR = { 1: 'var(--accent)', 2: 'var(--warn)', 3: 'var(--err
 export const TAB_INFO = {
   kaspersky: { label: 'Kaspersky alert', plural: 'Kaspersky', note: 'Raised by Kaspersky itself', color: 'var(--src-kaspersky)', icon: 'shield' },
   rules: { label: 'soc-lens rule', plural: 'Rules', note: 'Matched by soc-lens rules', color: 'var(--src-rules)', icon: 'rules' },
-  agent: { label: 'Agent finding', plural: 'Agent', note: 'Found by an agent sweep', color: 'var(--src-agent)', icon: 'spark' },
+  agent: { label: 'Agent finding', plural: 'Agent', note: 'Found by the old agent sweep (removed 12/10)', color: 'var(--src-agent)', icon: 'spark' },
 };
 export const ACTION_LABEL = {
   none: 'No action needed', full_scan: 'Run a full scan', update_databases: 'Update the databases',

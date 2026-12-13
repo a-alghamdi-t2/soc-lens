@@ -4,7 +4,7 @@ import { useAuth } from '../auth.jsx';
 import { Answer } from './Bits.jsx';
 import Icon from './Icon.jsx';
 
-const EXAMPLES = ['Which devices need attention?', 'What did the latest sweeps find?', 'Summarise the open Kaspersky alerts'];
+const EXAMPLES = ['Which devices need attention?', 'Which incidents look resolved?', 'Summarise the open Kaspersky alerts'];
 
 // Ask soc-lens: a panel on the right. The conversation stays while you move between pages.
 export default function AskPanel({ open, onClose, state, setState }) {
@@ -52,7 +52,7 @@ export default function AskPanel({ open, onClose, state, setState }) {
         <div className="ask-body" ref={body} aria-live="polite">
           {thread.length === 0 && (
             <div className="ask-intro">
-              <p>Ask about devices, incidents, sweeps or events. The agent looks them up in soc-lens and answers with what it found.</p>
+              <p>Ask about devices, incidents or events. The agent looks them up in soc-lens and answers with what it found.</p>
               {EXAMPLES.map((e) => (
                 <button key={e} type="button" className="ask-example" onClick={() => ask(e)}>{e}<Icon name="arrow" size={14} /></button>
               ))}
