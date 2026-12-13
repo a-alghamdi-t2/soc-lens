@@ -312,3 +312,14 @@ Reading the templates from KSC, starting and following an approved action is the
 | `web/src/pages/Devices.jsx`, `Alerts.jsx`, `api.js`, `App.jsx`, `styles.css` | "See events" links, the menu |
 | `tests/web/test_event_pages.py` (new), `tests/kaspersky/test_grouping.py`, `tests/web/test_migration_alerts.py` | The page, the SQL type key, migration 0008 |
 
+
+## Batch 8: the UI pass (12/13)
+
+- `web/package.json`: adds `lucide-react` (icons) and `@fontsource/ibm-plex-sans` (font). `web/dist` is built and committed, so the server needs no npm.
+- `web/src/styles.css`: new colour tokens for both themes, flat surfaces, and a "Batch 8" layer at the end (sidebar, buttons, inputs, tables, `Select`, Overview, toolbars, level squares).
+- `web/src/components/Icon.jsx`: our icon names mapped onto Lucide icons.
+- `web/src/components/Select.jsx` (new): the dropdown used on every page; it replaces every native `<select>`.
+- Pages rewritten or restyled: Overview (`Dashboard.jsx`), Alerts, Incidents, Events, Devices, Actions, Event types, Users, Change log, Settings forms, sign-in.
+- `src/source_kaspersky/rules.py`: alert titles end with `: hint` or ` (N notices)` instead of ` · …`.
+- `src/soc_web/views.py`: the alerts list also returns `open` and `closed` counts, for the Open / Closed tabs.
+- Batch 8b: `components/Logo.jsx` (new viewfinder mark and its loading spinner), `components/LoadingLine.jsx` (new), `api.js` (counts running calls; `quiet: true` for background refreshes), `useData.js` (refreshes are quiet), `web/public/favicon.svg`, equal-height rows on the Overview, Devices detail and Database pages.

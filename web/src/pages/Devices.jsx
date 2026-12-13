@@ -2,10 +2,11 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ago, plural, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { Empty, HealthBar, HealthRing, KSC_STATUS, KscStatus, PageHead, Ring } from '../components/Bits.jsx';
+import { Empty, HealthBar, HealthRing, KSC_STATUS, KscStatus, PageHead, scoreColor } from '../components/Bits.jsx';
 import Pager from '../components/Pager.jsx';
 import { EventTimeline, AlertTable } from '../components/Lists.jsx';
 import Icon from '../components/Icon.jsx';
+import Select from '../components/Select.jsx';
 import Loader from '../components/Loader.jsx';
 import Memory from '../components/Memory.jsx';
 import { useData } from '../useData.js';
@@ -33,39 +34,33 @@ function DeviceDetail({ id }) {
     <>
       <PageHead title={d.name} back={back} />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 260px) minmax(0, 1fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }} className="dev-top">
-        <section className="card">
-          <div className="score">
-            <span className="small muted">Health</span>
+      <div className="pair">
+        <section className="card" aria-label="Device">
+          <div className="dev-sum">
             <HealthRing score={d.score} critical={d.critical} />
-            <div className="row wrap" style={{ gap: 6 }}>
-              {d.critical && <span className="badge crit"><span className="dot" />Critical</span>}
-              {d.not_reporting && <span className="badge warn"><span className="dot" />Not reporting</span>}
-              <span className="badge">{d.failed.length ? `${plural(d.failed.length, 'check')} failing` : 'All checks pass'}</span>
-            </div>
-            <div className="ksc-box">
-              <span className="small muted">KSC says</span>
-              <KscStatus value={d.ksc_status} reasons={d.ksc_reasons} />
-              {d.ksc_reasons.length > 0 && <ul className="ksc-reasons">{d.ksc_reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+            <div className="dev-state">
+              <div><span className="k">Health</span>
+                {d.critical ? <span style={{ color: 'var(--crit)' }}>Critical</span> : d.failed.length ? 'Failing' : 'Healthy'}
+                <span className="muted">, {d.failed.length ? `${plural(d.failed.length, 'check')} failing` : 'all checks pass'}</span></div>
+              <div><span className="k">KSC says</span><KscStatus value={d.ksc_status} reasons={d.ksc_reasons} /></div>
+              {d.ksc_reasons.length > 0 && <div className="small muted">{d.ksc_reasons.join('. ')}</div>}
+              {d.not_reporting && <div style={{ color: 'var(--warn)' }}>Not reporting to KSC</div>}
             </div>
           </div>
+          <div className="props" style={{ borderBottom: 0, gridTemplateColumns: '150px minmax(0, 1fr)' }}>
+            {about.map(([k, v]) => <Fragment key={k}><span className="k">{k}</span><span>{v || '–'}</span></Fragment>)}
+          </div>
         </section>
-        <section className="card">
-          <div className="card-h"><h2>Checks</h2></div>
+        <section className="card" aria-label="Checks">
+          <div className="card-h"><h2>Checks</h2><span className="small faint">Weight</span></div>
           {d.checks.map((c) => (
             <div key={c.id} className="check-row">
-              <span className={`check-mark ${c.passed ? 'ok' : 'bad'}`}><Icon name={c.passed ? 'check' : 'x'} size={12} width={2.6} /></span>
-              <span style={{ minWidth: 0 }}>{c.label}{c.critical && <span className="badge crit" style={{ height: 18, marginLeft: 8, fontSize: 11 }}>Critical</span>}
+              <span className={`check-mark ${c.passed ? 'ok' : 'bad'}`}><Icon name={c.passed ? 'check' : 'x'} size={14} width={2.2} /></span>
+              <span style={{ minWidth: 0 }}>{c.label}{c.critical && <span className="small" style={{ color: 'var(--crit)', marginLeft: 8 }}>Critical</span>}
                 {(!c.passed || c.reason !== c.label) && <span className="why">{c.reason}</span>}</span>
               <span className="small faint num-tab">{c.weight}%</span>
             </div>
           ))}
-        </section>
-        <section className="card">
-          <div className="card-h"><h2>About</h2></div>
-          <div className="props" style={{ borderBottom: 0, gridTemplateColumns: '130px minmax(0, 1fr)' }}>
-            {about.map(([k, v]) => <Fragment key={k}><span className="k">{k}</span><span>{v || '–'}</span></Fragment>)}
-          </div>
         </section>
       </div>
 
@@ -96,21 +91,7 @@ function DeviceDetail({ id }) {
 
 const FILTERS = [['all', 'All'], ['critical', 'Critical'], ['failing', 'Failing a check'], ['silent', 'Not reporting']];
 const PAGE = 50;
-const ringColor = (p) => (p == null ? 'var(--faint)' : p >= 90 ? 'var(--ok)' : p >= 70 ? 'var(--warn)' : 'var(--crit)');
-const pct = (n, of) => (of ? Math.round((1000 * n) / of) / 10 : null);
-
-// A ring you can click to show only the devices it counts (12/10). Clicking it again clears that filter.
-function RingCard({ value, color, title, sub, on, onClick, size = 84 }) {
-  const Tag = onClick ? 'button' : 'div';
-  return (
-    <Tag type={onClick ? 'button' : undefined} className={`card ring-card${onClick ? ' click' : ''}${on ? ' on' : ''}`} onClick={onClick}
-      aria-pressed={onClick ? Boolean(on) : undefined} style={{ '--c': color }}>
-      <Ring value={value} color={color} size={size} label={title} />
-      <span className="ring-title">{title}</span>
-      {sub && <span className="ring-sub">{sub}</span>}
-    </Tag>
-  );
-}
+const passColor = (p) => (p == null ? 'var(--faint)' : p >= 90 ? 'var(--ok)' : p >= 70 ? 'var(--warn)' : 'var(--crit)');
 
 export default function Devices() {
   const { id } = useParams();
@@ -159,53 +140,53 @@ export default function Devices() {
 
       {s && (
         <>
-          <section className="ring-row" aria-label="Overview">
-            <div className="card ring-card stat-card">
-              <span className="stat-num">{n.toLocaleString('en-US')}</span>
-              <span className="ring-title">Devices</span>
-              {s.ksc.unknown > 0 && <span className="ring-sub">{s.ksc.unknown} without a KSC status</span>}
-            </div>
-            <RingCard value={s.average_health} color={ringColor(s.average_health)} title="Average health" sub="Our checks" />
-            {['ok', 'warning', 'critical'].map((k) => (
-              <RingCard key={k} value={pct(s.ksc[k], n)} color={KSC_STATUS[k][1]} title={`KSC ${KSC_STATUS[k][0]}`}
-                sub={plural(s.ksc[k], 'device')} on={ksc === k} onClick={s.ksc[k] ? () => toggleKsc(k) : undefined} />
-            ))}
+          <section className="card stat-strip" aria-label="Summary">
+            <div><div className="label">Devices</div><div className="value">{n.toLocaleString('en-US')}</div>
+              <div className="note">{s.ksc.unknown > 0 ? `${s.ksc.unknown} without a KSC status` : 'All known to KSC'}</div></div>
+            <div><div className="label">Average health</div><div className="value">{s.average_health ?? '–'}{s.average_health != null && <small>%</small>}</div>
+              <div className="note">From soc-lens's checks</div></div>
+            <div><div className="label">KSC status</div><div className="value">{s.ksc.critical}<small> Critical</small></div>
+              <div className="note">{s.ksc.warning} Warning, {s.ksc.ok} OK</div></div>
+            <div><div className="label">Not reporting</div><div className="value">{(data.items || []).filter((d) => d.not_reporting).length}</div>
+              <div className="note">No contact with KSC lately</div></div>
           </section>
-          <section className="ring-row checks" aria-label="Checks">
-            {s.checks.map((c) => (
-              <RingCard key={c.id} value={c.percent} color={ringColor(c.percent)} title={c.label} size={72}
-                sub={c.failing ? `${c.failing} failing` : 'All pass'} on={fails.includes(c.id)}
-                onClick={c.failing ? () => toggleFail(c.id) : undefined} />
-            ))}
+          <section className="card" aria-label="Checks">
+            <div className="card-h" style={{ borderBottom: 0, paddingBottom: 6 }}>
+              <h2>Checks<span className="faint">share of devices that pass; click one to list the devices failing it</span></h2>
+              {ringFilter && <button type="button" className="link" onClick={() => { setKsc(''); setFails([]); }}>Clear</button>}
+            </div>
+            <div className="types2">
+              {s.checks.map((c) => (
+                <button key={c.id} type="button" className={`type2${fails.includes(c.id) ? ' on' : ''}`} aria-pressed={fails.includes(c.id)}
+                  disabled={!c.failing} onClick={() => toggleFail(c.id)} title={c.failing ? `${c.failing} failing` : 'All pass'}>
+                  <span className="nm">{c.label}</span>
+                  <span className="bar"><i style={{ width: `${c.percent ?? 0}%`, background: passColor(c.percent) }} /></span>
+                  <span className="ct">{c.percent == null ? '–' : `${Math.round(c.percent)}%`}</span>
+                </button>
+              ))}
+            </div>
           </section>
         </>
       )}
 
-      <div className="toolbar" ref={list} style={{ scrollMarginTop: 16 }}>
-        <div className="row wrap" style={{ gap: 8 }}>
-          <div className="seg" role="group" aria-label="Show">
-            {FILTERS.map(([k, l]) => <button key={k} type="button" className={only === k ? 'on' : ''} onClick={() => setOnly(k)}>{l}</button>)}
-          </div>
-          <label htmlFor="grp" className="sr-only">Group</label>
-          <select id="grp" className="input filter-select" value={group} onChange={(e) => setGroup(e.target.value)}>
-            <option value="">All groups</option>
-            {(data?.groups || []).map((g) => <option key={g} value={g}>{g}</option>)}
-          </select>
-          {ksc && <button type="button" className="chip on" onClick={() => setKsc('')}>KSC {KSC_STATUS[ksc][0]}<Icon name="x" size={12} /></button>}
-          {fails.map((f) => <button key={f} type="button" className="chip on" onClick={() => toggleFail(f)}>Failing: {labelOf[f] || f}<Icon name="x" size={12} /></button>)}
-          {ringFilter && <button type="button" className="link" onClick={() => { setKsc(''); setFails([]); }}>Clear</button>}
-          {(s?.memory_waiting > 0 || memory) && (
-            <button type="button" className={`chip${memory ? ' on' : ''}`} aria-pressed={memory} onClick={() => setMemory((v) => !v)}
-              title="The agent suggested memory changes for these devices; a person approves or rejects them">
-              <Icon name="spark" size={13} color="var(--accent)" />Memory to review<span className="n">{s?.memory_waiting ?? 0}</span>
-            </button>
-          )}
-        </div>
-        <div className="search" style={{ width: 260 }}>
-          <Icon name="search" size={14} />
+      <div className="bar-tools" ref={list} style={{ scrollMarginTop: 16 }}>
+        <div className="search" style={{ width: 280 }}>
+          <Icon name="search" size={15} />
           <label htmlFor="dq" className="sr-only">Search devices</label>
           <input id="dq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or IP" />
         </div>
+        <Select label="Show" value={only} onChange={setOnly} search={false} options={FILTERS.map(([k, l]) => ({ value: k, label: l }))} />
+        <Select label="Group" value={group} onChange={setGroup}
+          options={[{ value: '', label: 'All' }, ...(data?.groups || []).map((g) => ({ value: g, label: g }))]} />
+        <Select label="KSC" value={ksc} onChange={setKsc} search={false}
+          options={[{ value: '', label: 'Any' }, ...['critical', 'warning', 'ok'].map((k) => ({ value: k, label: KSC_STATUS[k][0], count: s?.ksc[k] }))]} />
+        {(s?.memory_waiting > 0 || memory) && (
+          <button type="button" className={`toggle-chip${memory ? ' on' : ''}`} aria-pressed={memory} onClick={() => setMemory((v) => !v)}
+            title="The agent suggested memory changes for these devices; a person approves or rejects them">
+            Memory to review<b style={{ color: 'var(--accent-text)' }}>{s?.memory_waiting ?? 0}</b>
+          </button>
+        )}
+        {fails.map((f) => <button key={f} type="button" className="toggle-chip on" onClick={() => toggleFail(f)}>Failing: {labelOf[f] || f}<Icon name="x" size={13} /></button>)}
       </div>
       {error && <div className="notice error">{error}</div>}
       <section className="card list-in" key={`${ksc}|${fails.join(',')}`}>
@@ -213,26 +194,28 @@ export default function Devices() {
         {data && items.length === 0 && <Empty text="No devices match." />}
         {items.length > 0 && (
           <table className="table">
-            <colgroup><col /><col style={{ width: 110 }} /><col style={{ width: 170 }} /><col style={{ width: '28%' }} /><col style={{ width: 110 }} /><col style={{ width: 140 }} /></colgroup>
-            <thead><tr><th>Device</th><th>KSC</th><th>Health</th><th>Failing checks</th><th className="c">Open alerts</th><th className="right">Last KSC contact</th></tr></thead>
+            <colgroup><col style={{ width: '22%' }} /><col style={{ width: 130 }} /><col style={{ width: 100 }} /><col style={{ width: 150 }} /><col /><col style={{ width: 100 }} /><col style={{ width: 130 }} /></colgroup>
+            <thead><tr><th>Device</th><th>State</th><th>KSC</th><th>Health</th><th>Failing checks</th><th className="right">Open alerts</th><th className="right">Last KSC contact</th></tr></thead>
             <tbody>
               {shown.map((d) => (
                 <tr key={d.device_id} className="click" tabIndex={0} onClick={() => open(d)} onKeyDown={(e) => { if (e.key === 'Enter') open(d); }}>
                   <td>
-                    <div className="row" style={{ gap: 8, minWidth: 0 }}><span className="t1 ell">{d.name}</span>
-                      {d.critical && <span className="badge crit"><span className="dot" />Critical</span>}{d.not_reporting && <span className="badge warn"><span className="dot" />Not reporting</span>}
-                      {d.memory_waiting > 0 && <span className="badge accent" title="Memory changes waiting for a person"><Icon name="spark" size={11} />{d.memory_waiting} to review</span>}</div>
-                    <div className="t2"><span className="ell">{d.group || 'No group'}</span>{d.ip && <span className="mono" style={{ color: 'var(--faint)' }}>{d.ip}</span>}</div>
+                    <div className="t1 ell">{d.name}</div>
+                    <div className="t2"><span className="ell">{d.ip || d.group || 'No group'}</span></div>
+                  </td>
+                  <td>
+                    <div className="state-cell">
+                      {d.critical ? <span className="st crit">Critical</span> : d.failed.length ? <span className="st">Failing</span> : <span className="st ok">Healthy</span>}
+                      {d.not_reporting && <span className="st muted">Not reporting</span>}
+                      {d.memory_waiting > 0 && <span className="st accent" title="Memory changes waiting for a person">{d.memory_waiting} to review</span>}
+                    </div>
                   </td>
                   <td><KscStatus value={d.ksc_status} reasons={d.ksc_reasons} /></td>
-                  <td><div className="health-cell"><HealthBar score={d.score} critical={d.critical} /><b>{Math.round(d.score)}%</b></div></td>
+                  <td><div className="hbar" style={{ justifyContent: 'flex-start' }}><span style={{ width: 36 }}>{Math.round(d.score)}%</span><span className="track"><i style={{ width: `${d.score}%`, '--c': scoreColor(d.score, d.critical) }} /></span></div></td>
                   <td>{d.failed.length ? (
-                    <div className="fails" title={d.failed.join(', ')}>
-                      {d.failed.slice(0, 2).map((f) => <span key={f} className="fail">{f}</span>)}
-                      {d.failed.length > 2 && <span className="fail more">+{d.failed.length - 2}</span>}
-                    </div>
-                  ) : <span className="small" style={{ color: 'var(--ok)' }}>All pass</span>}</td>
-                  <td className="c num-tab">{d.open_alerts ? <span style={{ color: 'var(--text)' }}>{d.open_alerts}</span> : <span className="faint">0</span>}</td>
+                    <div className="small soft ell" title={d.failed.join(', ')}>{d.failed.slice(0, 2).join(', ')}{d.failed.length > 2 && <span className="faint"> and {d.failed.length - 2} more</span>}</div>
+                  ) : <span className="small faint">None</span>}</td>
+                  <td className="right num-tab">{d.open_alerts ? d.open_alerts : <span className="faint">0</span>}</td>
                   <td className="when">{ago(d.last_agent_contact)}</td>
                 </tr>
               ))}

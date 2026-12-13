@@ -73,7 +73,7 @@ def test_lab_history(conn):
     ]
     assert len(g.alerts_opened) == 6 and g.events_checked == 367
     titles = {tuple(i["events"]): i["title"] for i in found}
-    assert titles[(1, 2, 3)] == "Limited functionality mode on KSC-SRV · 3 notices"
+    assert titles[(1, 2, 3)] == "Limited functionality mode on KSC-SRV (3 notices)"
     assert titles[(219,)] == "Not all components were updated on LAB-PC01"  # no hint that only repeats the name
     assert titles[(226,)].endswith(": Completed with warning on LAB-PC01")  # the task's name first
     threat = next(i for i in found if i["rule"] == "threat")
@@ -275,12 +275,12 @@ def test_short_titles_keep_one_telling_detail():
     e = {"event_type": "00000039", "event_name": "The application established a connection to a website with an untrusted certificate",
          "description": cert, "subject_device_name": "PC-1"}
     title = KasperskyRules._event_title([e], "PC-1")
-    assert title == ("The application established a connection to a website with an untrusted certificate on PC-1 · "
+    assert title == ("The application established a connection to a website with an untrusted certificate on PC-1: "
                      "relay-1.net.anydesk.com")
     other = dict(e, description=cert.replace("relay-1", "relay-2").replace("4748", "9999"))
-    assert KasperskyRules._event_title([e, other], "PC-1").endswith("on PC-1 · 2 notices")
+    assert KasperskyRules._event_title([e, other], "PC-1").endswith("on PC-1 (2 notices)")
     same_place = dict(e, description=cert.replace("4748", "1"))  # only the process id differs: still one place
-    assert KasperskyRules._event_title([e, same_place], "PC-1").endswith("· relay-1.net.anydesk.com")
+    assert KasperskyRules._event_title([e, same_place], "PC-1").endswith(": relay-1.net.anydesk.com")
 
 
 def test_the_type_key_in_sql_matches_the_rules(conn):

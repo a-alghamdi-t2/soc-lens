@@ -25,7 +25,7 @@ def test_dashboard_numbers(db_url, data):
 def test_alert_tabs_detail_and_search(site):
     app, admin, ids = site
     body = admin.get("/api/alerts").json()
-    assert body["counts"] == {"resolved": 1} and len(body["items"]) == 2
+    assert body["counts"] == {"resolved": 1, "open": 2, "closed": 1} and len(body["items"]) == 2
     assert [i["id"] for i in admin.get("/api/alerts?status=closed").json()["items"]] == [ids["closed"]]
     assert [i["id"] for i in admin.get("/api/alerts?q=EICAR").json()["items"]] == [ids["threat"]]
     for key in (f"ALR-{ids['threat']}", f"alr{ids['threat']}", f"#{ids['threat']}"):  # the keys the pages show

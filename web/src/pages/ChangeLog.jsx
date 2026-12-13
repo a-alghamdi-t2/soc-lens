@@ -141,7 +141,7 @@ export default function ChangeLog() {
                   <Fragment key={it.id}>
                     {newDay && <tr className="day-row"><td colSpan={4}>{dayLabel(day)}</td></tr>}
                     <tr>
-                      <td><span className="row" style={{ gap: 9, minWidth: 0 }}><Icon name={d.icon} size={14} color="var(--faint)" /><span className="ell t1">{d.title}</span></span></td>
+                      <td><span className="ell t1">{d.title}</span></td>
                       <td><Changes item={it} /></td>
                       <td><Who item={it} /></td>
                       <td className="when" title={when(it.changed_at)}>{ago(it.changed_at)}</td>

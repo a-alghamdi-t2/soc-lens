@@ -7,10 +7,10 @@ export function useData(path, every = 0) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const alive = useRef(true);
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     if (!path) return;
     try {
-      const d = await api(path);
+      const d = await api(path, { quiet: quiet === true });
       if (alive.current) { setData(d); setError(''); }
     } catch (err) {
       if (alive.current) setError(err.message);
@@ -20,7 +20,7 @@ export function useData(path, every = 0) {
     alive.current = true;
     setData(null);
     load();
-    const t = every ? setInterval(() => { if (document.visibilityState === 'visible') load(); }, every * 1000) : null;
+    const t = every ? setInterval(() => { if (document.visibilityState === 'visible') load(true); }, every * 1000) : null;
     return () => { alive.current = false; if (t) clearInterval(t); };
   }, [load, every]);
   return { data, error, reload: load, setData };

@@ -1,21 +1,30 @@
-// The soc-lens mark: a shield with a lens inside. Drawn in the current text colour.
+// The soc-lens mark: a viewfinder (four corners) with a dot in the middle, drawn in the current text colour.
+const CORNERS = 'M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3';
+
 export function Mark({ size = 24 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round">
-        <path d="M12 2.8 4.5 5.6v5.9c0 4.6 3.2 7.9 7.5 9.7 4.3-1.8 7.5-5.1 7.5-9.7V5.6L12 2.8z" />
-        <circle cx="12" cy="11.6" r="3.4" />
-      </g>
-      <circle cx="13.2" cy="10.4" r="1" fill="currentColor" />
+      <path d={CORNERS} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="12" cy="12" r="2.6" fill="currentColor" />
+    </svg>
+  );
+}
+
+// The same mark while something loads: the corners close in on the dot and open again.
+export function MarkSpinner({ size = 36 }) {
+  return (
+    <svg className="logo-spin" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path className="corners" d={CORNERS} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <circle className="dot" cx="12" cy="12" r="2.6" fill="currentColor" />
     </svg>
   );
 }
 
 export default function Logo({ size = 24 }) {
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: 'var(--accent)' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: 'var(--accent-text)' }}>
       <Mark size={size} />
-      <span style={{ color: 'var(--text)', fontWeight: 600, fontSize: 15, letterSpacing: '-0.2px' }}>soc-lens</span>
+      <span style={{ color: 'var(--text)', fontWeight: 600, fontSize: 15 }}>soc-lens</span>
     </span>
   );
 }

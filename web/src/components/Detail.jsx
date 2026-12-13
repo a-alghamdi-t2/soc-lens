@@ -6,7 +6,7 @@ import Icon from './Icon.jsx';
 
 const hhmm = (t) => (String(t).match(/\d{2}:\d{2}/) || [t])[0];
 
-// A part that opens and closes: "Timeline · 4 steps".
+// A part that opens and closes, with an optional count next to its label.
 export function Fold({ label, count, open: start = false, children }) {
   const [open, setOpen] = useState(start);
   return (

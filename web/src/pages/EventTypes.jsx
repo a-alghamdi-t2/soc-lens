@@ -90,13 +90,13 @@ export default function EventTypes() {
             <div style={{ minWidth: 0 }}>
               <div className="et-name">
                 <span className="ell" title={t.name}>{t.name}</span>
-                {!t.seen && <span className="badge new">New</span>}
-                {!t.seen && can && <button type="button" className="link small" onClick={() => change(t, { seen: true })}>Seen</button>}
+                {!t.seen && <span className="new-word">New</span>}
+                {!t.seen && can && <button type="button" className="btn xs quiet" onClick={() => change(t, { seen: true })}>Mark seen</button>}
               </div>
               <div className="et-sub">
-                <code>{t.event_type}</code> · last {ago(t.last_seen)}
-                {t.open_alerts > 0 && <> · <Link className="link accent" to={`/alerts?type=${encodeURIComponent(t.type_key)}`}>{plural(t.open_alerts, 'open alert')}</Link></>}
-                {t.updated_by && <> · changed by {t.updated_by}, {when(t.updated_at)}</>}
+                <span>Code {t.event_type}, last seen {ago(t.last_seen)}.</span>
+                {t.open_alerts > 0 && <> <Link className="link accent" to={`/alerts?type=${encodeURIComponent(t.type_key)}`}>{plural(t.open_alerts, 'open alert')}</Link>.</>}
+                {t.updated_by && <> Changed by {t.updated_by}, {when(t.updated_at)}.</>}
               </div>
               {t.sample_text && <div className="et-sample" title={t.sample_text}>{t.sample_device ? `${t.sample_device}, ${when(t.sample_time)}: ` : ''}{t.sample_text}</div>}
               {t.ignored_on.length > 0 && (

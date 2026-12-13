@@ -56,9 +56,8 @@ function UserCard({ u, me, onSaved, onLink }) {
         <div className="col" style={{ gap: 2 }}>
           <span className="name">
             {u.name || u.email}
-            <span className="badge">{u.is_admin ? 'Admin' : 'Analyst'}</span>
-            {self && <span className="badge accent">You</span>}
-            {u.disabled && <span className="badge crit">Turned off</span>}
+            <span className="small muted">{u.is_admin ? 'Admin' : 'Analyst'}{self ? ', you' : ''}</span>
+            {u.disabled && <span className="small" style={{ color: 'var(--crit)' }}>Turned off</span>}
           </span>
           <span className="small muted">{u.email}</span>
         </div>

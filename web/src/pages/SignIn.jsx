@@ -9,11 +9,11 @@ import { Mark } from '../components/Logo.jsx';
 export function AuthFrame({ title, lead, children }) {
   return (
     <div className="auth">
-      <header className="auth-top"><Mark size={22} />soc-lens</header>
+      <header className="auth-top"><span className="mark"><Mark size={20} /></span>soc-lens</header>
       <main className="auth-mid">
         <div className="auth-card">
           <div className="head-block">
-            <span className="mark-tile"><Mark size={26} /></span>
+            <span className="mark-tile"><Mark size={44} /></span>
             <div><h1>{title}</h1>{lead && <p className="lead">{lead}</p>}</div>
           </div>
           <div className="card auth-form">{children}</div>

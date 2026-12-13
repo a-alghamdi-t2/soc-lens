@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx';
 import { Device, KSev, Level, PageHead, TypeTag } from '../components/Bits.jsx';
 import { SuggestionCard } from './Incidents.jsx';
 import Confirm from '../components/Confirm.jsx';
+import Select from '../components/Select.jsx';
 import { EventTimeline, AlertTable } from '../components/Lists.jsx';
 import { Clamp, Fold, Rec, Steps } from '../components/Detail.jsx';
 import Icon from '../components/Icon.jsx';
@@ -15,7 +16,6 @@ import { useData } from '../useData.js';
 import Pager from '../components/Pager.jsx';
 import { toast } from '../components/Toast.jsx';
 
-const STATUSES = [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']];
 
 // The alert's incident (batch 6): where it is, what the agent decided, and "Move to incident".
 function IncidentPart({ alert, canManage, onChanged }) {
@@ -62,17 +62,13 @@ function IncidentPart({ alert, canManage, onChanged }) {
         <Confirm title="Move to incident" yes={moving.target === 'new' ? 'Open the incident' : 'Move it'} onYes={move} onNo={() => setMoving(null)}
           text={`${alrKey(alert.id)} becomes part of ${moving.target === 'new' ? 'a new incident' : incKey(moving.target)}. The change is in the change log.`}>
           <div className="col" style={{ gap: 8 }}>
-            <label className="sr-only" htmlFor="mv-target">Incident</label>
-            <select id="mv-target" className="input" value={moving.target} onChange={(e) => setMoving({ ...moving, target: e.target.value })}>
-              <option value="new">A new incident</option>
-              {choices.map((c) => <option key={c.id} value={c.id}>{incKey(c.id)} · {levels[c.level - 1]?.name} · {c.title}</option>)}
-            </select>
+            <Select block ariaLabel="Incident" value={moving.target} onChange={(v) => setMoving({ ...moving, target: v })}
+              options={[{ value: 'new', label: 'A new incident' }, ...choices.map((c) => ({ value: String(c.id), label: `${incKey(c.id)}: ${c.title} (${levels[c.level - 1]?.name})` }))]} />
             {moving.target === 'new' && (
               <div className="row" style={{ gap: 8 }}>
                 <input className="input grow" value={moving.title} maxLength={300} aria-label="Title" placeholder="Title" onChange={(e) => setMoving({ ...moving, title: e.target.value })} />
-                <select className="input" style={{ width: 130 }} aria-label="Level" value={moving.level} onChange={(e) => setMoving({ ...moving, level: e.target.value })}>
-                  {levels.map((lv) => <option key={lv.n} value={lv.n}>{lv.name}</option>)}
-                </select>
+                <Select ariaLabel="Level" label="Level" value={String(moving.level)} onChange={(v) => setMoving({ ...moving, level: v })}
+                  options={levels.map((lv) => ({ value: String(lv.n), label: lv.name }))} />
               </div>
             )}
             <input className="input" value={moving.reason} maxLength={2000} aria-label="Why (optional)" placeholder="Why? Optional, shown on the incident" onChange={(e) => setMoving({ ...moving, reason: e.target.value })} />
@@ -174,7 +170,7 @@ function Detail({ id, onChanged, onClose }) {
 
       {v && (
         <div className="section">
-          <h3><Icon name="spark" size={14} color="var(--accent)" />Agent review<span className="faint">{ago(v.created_at)}{reviews.length > 1 ? ` · ${plural(reviews.length, 'review')}` : ''}</span></h3>
+          <h3><Icon name="spark" size={14} color="var(--accent)" />Agent review<span className="faint">{ago(v.created_at)}{reviews.length > 1 ? `, ${plural(reviews.length, 'review')} in all` : ''}</span></h3>
           <Clamp text={v.summary} />
           {(v.recommended_action && v.recommended_action !== 'none') && <div><Rec value={v.recommended_action} /></div>}
           {v.timeline?.length > 0 && <Fold label="Timeline" count={v.timeline.length}><Steps timeline={v.timeline} /></Fold>}
@@ -260,35 +256,34 @@ function Detail({ id, onChanged, onClose }) {
   );
 }
 
-// The type dashboard (12/13): which event types the alerts are, by share of alerts, with their events.
-// The 7 biggest show; the rest fold into "Other". A click filters the list by that type.
-const TOP_TYPES = 7;
+// By event type (12/13, batch 8 look): the biggest types in two columns, each a share bar and its alerts.
+// "Show all" opens the rest. A click filters the list by that type.
+const TOP_TYPES = 6;
 function TypeBoard({ types, picked, onPick }) {
   const [more, setMore] = useState(false);
   if (!types?.length) return null;
-  const total = types.reduce((n, t) => n + t.alerts, 0);
+  const max = Math.max(...types.map((t) => t.alerts));
   const pickedIndex = types.findIndex((t) => t.key === picked);
   const showAll = more || pickedIndex >= TOP_TYPES;
   const shown = showAll ? types : types.slice(0, TOP_TYPES);
-  const rest = types.slice(TOP_TYPES);
-  const row = (key, name, alerts, events, threat, onClick, on) => (
-    <button key={key} type="button" className={`type-row${on ? ' on' : ''}`} onClick={onClick} aria-pressed={on} style={{ '--c': threat ? 'var(--crit)' : 'var(--accent)' }}>
-      <span className="type-name ell" title={name}>{threat && <Icon name="shield" size={13} color="var(--crit)" />}{name}</span>
-      <span className="type-track"><span style={{ width: `${Math.max(2, (alerts / total) * 100)}%` }} /></span>
-      <span className="type-pct">{Math.round((alerts / total) * 100)}%</span>
-      <span className="type-n">{plural(alerts, 'alert')} · {plural(events, 'event')}</span>
-    </button>
-  );
   return (
     <section className="card" aria-label="Alerts by event type">
-      <div className="card-h"><h2><Icon name="events" size={15} color="var(--accent)" />By event type<span className="faint">{plural(types.length, 'type')}</span></h2>
-        {picked && <button type="button" className="link" onClick={() => onPick(null)}>Show all types</button>}</div>
-      <div className="type-board">
-        {shown.map((t) => row(t.key, t.threat ? `Threat: ${t.name}` : t.name, t.alerts, t.events, t.threat,
-          () => onPick(picked === t.key ? null : t.key), picked === t.key))}
-        {!showAll && rest.length > 0 && row('other', `Other (${plural(rest.length, 'type')})`, rest.reduce((n, t) => n + t.alerts, 0),
-          rest.reduce((n, t) => n + t.events, 0), false, () => setMore(true), false)}
-        {showAll && rest.length > 0 && pickedIndex < TOP_TYPES && <button type="button" className="link small" style={{ justifySelf: 'start', marginTop: 4 }} onClick={() => setMore(false)}>Show fewer</button>}
+      <div className="card-h" style={{ borderBottom: 0, paddingBottom: 6 }}>
+        <h2>By event type<span className="faint">{plural(types.length, 'type')}{types.length > TOP_TYPES && !showAll ? `, top ${TOP_TYPES}` : ''}</span></h2>
+        <span className="row" style={{ gap: 16 }}>
+          {picked && <button type="button" className="link" onClick={() => onPick(null)}>Clear the type</button>}
+          {types.length > TOP_TYPES && pickedIndex < TOP_TYPES && <button type="button" className="link accent" onClick={() => setMore(!more)}>{showAll ? 'Show fewer' : 'Show all'}</button>}
+        </span>
+      </div>
+      <div className="types2">
+        {shown.map((t) => (
+          <button key={t.key} type="button" className={`type2${picked === t.key ? ' on' : ''}`} aria-pressed={picked === t.key}
+            onClick={() => onPick(picked === t.key ? null : t.key)} title={`${plural(t.alerts, 'alert')}, ${plural(t.events, 'event')}`}>
+            <span className="nm">{t.threat ? `Threat: ${t.name}` : t.name}</span>
+            <span className="bar"><i className={t.threat ? 'th' : ''} style={{ width: `${Math.max(3, (t.alerts / max) * 100)}%` }} /></span>
+            <span className="ct">{t.alerts.toLocaleString()}</span>
+          </button>
+        ))}
       </div>
     </section>
   );
@@ -318,41 +313,36 @@ export default function Alerts() {
 
   const counts = data?.counts;
   const typeName = data?.types.find((t) => t.key === type)?.name || type.split('|').slice(1).join('|') || type;
+  const typeOptions = [{ value: '', label: 'All' }, ...(type && !data?.types.some((t) => t.key === type) ? [{ value: type, label: typeName }] : []),
+    ...(data?.types || []).map((t) => ({ value: t.key, label: t.threat ? `Threat: ${t.name}` : t.name, count: t.alerts }))];
+  const deviceOptions = [{ value: '', label: 'All' }, ...(device && !data?.devices.some((d) => d.id === device) ? [{ value: device, label: device }] : []),
+    ...(data?.devices || []).map((d) => ({ value: d.id, label: d.name, count: d.count }))];
+  const tab = (k, label, n) => (
+    <button key={k} type="button" className={status === k ? 'on' : ''} onClick={() => set({ status: k, id: null, resolved: k === 'closed' ? null : params.get('resolved') })}>
+      {label}{n != null && <small>{n.toLocaleString()}</small>}
+    </button>
+  );
   return (
     <>
       <PageHead title="Alerts" />
-      <div className="toolbar">
-        <div className="row wrap" style={{ gap: 8 }}>
-          <div className="seg" role="group" aria-label="Status">
-            {STATUSES.map(([k, label]) => <button key={k} type="button" className={status === k ? 'on' : ''} onClick={() => set({ status: k, id: null, resolved: k === 'closed' ? null : params.get('resolved') })}>{label}</button>)}
-          </div>
-          {status !== 'closed' && (counts?.resolved > 0 || resolved) && (
-            <button type="button" className={`chip resolved-chip${resolved ? ' on' : ''}`} aria-pressed={resolved} onClick={() => set({ resolved: resolved ? null : '1', id: null })}
-              title="Open alerts the agent thinks are resolved">
-              <Icon name="check" size={13} color="var(--ok)" />Looks resolved{counts && <span className="n">{counts.resolved}</span>}
-            </button>
-          )}
-        </div>
-        <div className="row" style={{ gap: 8 }}>
-          <label htmlFor="ftype" className="sr-only">Event type</label>
-          <select id="ftype" className="input sm filter-select" value={type} onChange={(e) => set({ type: e.target.value, id: null })}>
-            <option value="">All event types</option>
-            {type && !data?.types.some((t) => t.key === type) && <option value={type}>{typeName}</option>}
-            {data?.types.map((t) => <option key={t.key} value={t.key}>{t.name} ({t.alerts})</option>)}
-          </select>
-          <label htmlFor="fdev" className="sr-only">Device</label>
-          <select id="fdev" className="input sm filter-select" value={device} onChange={(e) => set({ device: e.target.value, id: null })}>
-            <option value="">All devices</option>
-            {device && !data?.devices.some((d) => d.id === device) && <option value={device}>{device}</option>}
-            {data?.devices.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.count})</option>)}
-          </select>
-        <form className="search" style={{ width: 260 }} onSubmit={(e) => { e.preventDefault(); set({ q: q.trim(), id: null }); }}>
-          <Icon name="search" size={14} />
+      <div className="tabs-line" role="group" aria-label="Status">
+        {tab('open', 'Open', counts?.open)}{tab('closed', 'Closed', counts?.closed)}{tab('all', 'All')}
+      </div>
+      <div className="bar-tools">
+        <form className="search" style={{ width: 300 }} onSubmit={(e) => { e.preventDefault(); set({ q: q.trim(), id: null }); }}>
+          <Icon name="search" size={15} />
           <label htmlFor="q" className="sr-only">Search alerts</label>
-          <input id="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, device or key" />
+          <input id="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, device or ALR number" />
           {params.get('q') && <button type="button" className="link" onClick={() => { setQ(''); set({ q: null, id: null }); }}>Clear</button>}
         </form>
-        </div>
+        <Select label="Type" value={type} options={typeOptions} onChange={(v) => set({ type: v, id: null })} />
+        <Select label="Device" value={device} options={deviceOptions} onChange={(v) => set({ device: v, id: null })} />
+        {status !== 'closed' && (counts?.resolved > 0 || resolved) && (
+          <button type="button" className={`toggle-chip${resolved ? ' on' : ''}`} aria-pressed={resolved} onClick={() => set({ resolved: resolved ? null : '1', id: null })}
+            title="Open alerts the agent thinks are resolved">
+            <Icon name="check" size={15} />Looks resolved{counts && <b>{counts.resolved}</b>}
+          </button>
+        )}
       </div>
 
       {data && <TypeBoard types={data.types} picked={type} onPick={(k) => set({ type: k, id: null })} />}
@@ -361,7 +351,7 @@ export default function Alerts() {
         {error && <div className="card-b"><div className="notice error">{error}</div></div>}
         {!data && !error && <Loader text="Loading alerts" />}
         {data && (
-          <AlertTable items={data.items} byDay selected={id} onPick={(r) => set({ id: String(r.id) })}
+          <AlertTable items={data.items} selected={id} onPick={(r) => set({ id: String(r.id) })}
             empty={resolved ? 'No open alerts look resolved.' : status === 'open' ? 'No open alerts here.' : 'Nothing found.'} />
         )}
         {data && <Pager page={data.page} size={data.size} total={data.total} count={data.items.length} onPage={(n) => { set({ page: String(n) }); window.scrollTo({ top: 0 }); }} />}

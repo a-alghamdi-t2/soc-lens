@@ -221,6 +221,9 @@ def alerts_list(conn, instance: str, status: str = "open", q: str = "", resolved
     devices = conn.execute(
         "SELECT d.id, d.name, count(*) FROM alerts, unnest(device_ids, device_names) AS d(id, name) "
         f"WHERE {' AND '.join(base + by_type[0])} GROUP BY 1, 2 ORDER BY 3 DESC, 2", base_args + by_type[1]).fetchall()
+    tabs = dict(conn.execute(
+        f"SELECT status, count(*) FROM alerts WHERE {' AND '.join(['source = %s', 'source_instance = %s'] + by_device[0] + by_type[0])} "
+        "GROUP BY 1", [SOURCE, instance] + by_device[1] + by_type[1]).fetchall())
     where, args = base + by_device[0] + by_type[0], base_args + by_device[1] + by_type[1]
     if q:
         where.append("(title ILIKE %s OR array_to_string(device_names, ' ') ILIKE %s OR id::text = %s)")
@@ -233,7 +236,7 @@ def alerts_list(conn, instance: str, status: str = "open", q: str = "", resolved
     offset, paging = _paging(page, total, size)
     rows = _rows(conn, f"SELECT {_ALERT_COLS} FROM alerts WHERE {' AND '.join(where)} "
                        f"ORDER BY last_seen DESC, id DESC LIMIT %s OFFSET %s", (*args, size, offset))
-    return {"counts": {"resolved": looks_resolved},
+    return {"counts": {"resolved": looks_resolved, "open": tabs.get("open", 0), "closed": tabs.get("closed", 0)},
             "types": [{"key": t[0], "name": t[1], "alerts": t[2], "events": int(t[3] or 0), "threat": t[4]} for t in types],
             "devices": [{"id": d[0], "name": d[1], "count": d[2]} for d in devices],
             "items": [_alert(r) for r in rows], **paging}

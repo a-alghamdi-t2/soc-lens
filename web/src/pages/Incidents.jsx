@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { LEVEL_COLOR, ago, alrKey, api, hasAbility, incKey, plural, refreshCounts, when } from '../api.js';
+import { ago, alrKey, api, hasAbility, incKey, plural, refreshCounts, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Device, Empty, Level, PageHead } from '../components/Bits.jsx';
 import { Clamp, Fold } from '../components/Detail.jsx';
 import Confirm from '../components/Confirm.jsx';
+import Select from '../components/Select.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import Pager from '../components/Pager.jsx';
@@ -32,17 +33,16 @@ export function SuggestionCard({ s, levels, canManage, onDone }) {
   }
   return (
     <div className="sug-card">
-      <span className="q-icon" style={{ '--c': LEVEL_COLOR[s.level] }}><Icon name="spark" size={15} /></span>
       <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
         <span className="small faint">The agent suggests {s.incident_id ? <>adding it to <b>{incKey(s.incident_id)}</b> {s.incident_title}</> : 'a new incident'}</span>
         <b className="ell">{s.incident_id ? s.alert_title : s.title}</b>
-        <span className="small muted"><Link className="link accent" to={`/alerts?status=all&id=${s.alert_id}`}>{alrKey(s.alert_id)}</Link> · {(s.device_names || []).join(', ')} · {ago(s.created_at)}</span>
+        <span className="small muted">From <Link className="link accent" to={`/alerts?status=all&id=${s.alert_id}`}>{alrKey(s.alert_id)}</Link> on {(s.device_names || []).join(', ') || 'no device'}, {ago(s.created_at)}</span>
         <span className="small soft">{s.reason}</span>
       </div>
       <Level value={s.level} names={levels} />
       {canManage && (
         <span className="row" style={{ gap: 6, flex: 'none' }}>
-          <button type="button" className="btn sm primary" disabled={busy} onClick={() => decide(true)}><Icon name="check" size={14} />Accept</button>
+          <button type="button" className="btn sm primary" disabled={busy} onClick={() => decide(true)}>Accept</button>
           <button type="button" className="btn sm quiet" disabled={busy} onClick={() => decide(false)}>Dismiss</button>
         </span>
       )}
@@ -80,14 +80,12 @@ function Detail({ id, onChanged, onClose }) {
       <div className="pop-head">
         <div className="pop-chips">
           <span className="key">{incKey(i.id)}</span>
-          {isOpen ? <span className="badge accent"><span className="dot" />Open</span> : <span className="badge ok"><span className="dot" />Closed</span>}
+          <span className="status">{isOpen ? 'Open' : 'Closed'}</span>
           {canManage ? (
-            <select className="input sm level-select" aria-label="Level" value={i.level} style={{ '--c': LEVEL_COLOR[i.level] }}
-              onChange={(e) => call('', { level: Number(e.target.value) }, ['Level changed', `${incKey(i.id)} is now ${i.levels[Number(e.target.value) - 1].name}.`], 'PATCH')}>
-              {i.levels.map((lv) => <option key={lv.n} value={lv.n}>{lv.name}</option>)}
-            </select>
+            <Select label="Level" value={String(i.level)} options={i.levels.map((lv) => ({ value: String(lv.n), label: lv.name }))}
+              onChange={(v) => call('', { level: Number(v) }, ['Level changed', `${incKey(i.id)} is now ${i.levels[Number(v) - 1].name}.`], 'PATCH')} />
           ) : <Level value={i.level} names={i.levels} />}
-          <span className="small faint">level set by {who(i.level_by)}</span>
+          <span className="small faint">Set by {who(i.level_by)}</span>
         </div>
         {editing !== null ? (
           <form className="row" style={{ gap: 8, marginTop: 6 }} onSubmit={async (e) => { e.preventDefault(); if (await call('', { title: editing }, null, 'PATCH')) setEditing(null); }}>
@@ -130,11 +128,11 @@ function Detail({ id, onChanged, onClose }) {
                     <Link className="key link" to={`/alerts?status=all&id=${a.id}`}>{alrKey(a.id)}</Link>
                     <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
                       <Link className="t1 ell link-plain" to={`/alerts?status=all&id=${a.id}`} title={a.title}>{a.title}</Link>
-                      <span className="small faint">{a.device_names.join(', ')} · {plural(a.event_count, 'event')} · {a.status} · added by {who(a.added_by)}, {ago(a.added_at)}</span>
+                      <span className="small faint">{plural(a.event_count, 'event')} on {a.device_names.join(', ') || 'no device'}{a.status === 'closed' ? ', closed' : ''}. Added by {who(a.added_by)}, {ago(a.added_at)}.</span>
                       {a.added_reason && <span className="small soft">{a.added_reason}</span>}
                       {reviewOf[a.id] && <Fold label="The agent's review" count={null}><p className="small soft" style={{ margin: 0 }}>{reviewOf[a.id].summary}</p></Fold>}
                     </div>
-                    {canManage && <button type="button" className="btn sm quiet" onClick={() => setRemoving(a)} title="Take this alert out of the incident"><Icon name="minus" size={13} />Take out</button>}
+                    {canManage && <button type="button" className="btn sm quiet" onClick={() => setRemoving(a)} title="Take this alert out of the incident">Take out</button>}
                   </div>
                 </div>
               ))}
@@ -190,8 +188,7 @@ function IncidentTable({ items, levels, selected, onPick, empty }) {
               <td>
                 <div className="t1 ell" title={i.title}>{i.title}</div>
                 <div className="t2">
-                  <span className="src"><Icon name={i.created_by === 'agent' ? 'spark' : 'user'} size={13} color="var(--faint)" />{i.created_by === 'agent' ? 'Incident agent' : i.created_by}</span>
-                  {i.status === 'closed' && <span className="status"><i style={{ background: 'var(--ok)' }} />Closed</span>}
+                  <span className="src">{i.created_by === 'agent' ? 'Opened by the incident agent' : `Opened by ${i.created_by}`}{i.status === 'closed' ? ', closed' : ''}</span>
                 </div>
               </td>
               <td><Device name={i.device_names.join(', ') || '–'} /></td>
@@ -233,39 +230,32 @@ export default function Incidents() {
   return (
     <>
       <PageHead title="Incidents" />
-      <div className="toolbar">
-        <div className="row wrap" style={{ gap: 8 }}>
-          <div className="seg" role="group" aria-label="Status">
-            {STATUSES.map(([k, label]) => <button key={k} type="button" className={status === k && !showSuggestions ? 'on' : ''} onClick={() => set({ status: k, id: null, view: null })}>{label}</button>)}
-          </div>
-          {!showSuggestions && <button type="button" className={`chip${!level ? ' on' : ''}`} onClick={() => set({ level: null })}>All levels{total != null && <span className="n">{total}</span>}</button>}
-          {!showSuggestions && levels && [4, 3, 2, 1].map((n) => (
-            <button key={n} type="button" className={`chip${level === String(n) ? ' on' : ''}`} aria-pressed={level === String(n)} onClick={() => set({ level: level === String(n) ? null : String(n) })}>
-              <i className="chip-dot" style={{ background: LEVEL_COLOR[n] }} />{levels[n - 1].name}<span className="n">{data.by_level[String(n)]}</span>
-            </button>
-          ))}
-          {(data?.suggestions > 0 || showSuggestions) && (
-            <button type="button" className={`chip${showSuggestions ? ' on' : ''}`} aria-pressed={showSuggestions} onClick={() => set({ view: showSuggestions ? null : 'suggested', id: null })}>
-              <Icon name="spark" size={13} color="var(--accent)" />Suggested by the agent<span className="n">{data?.suggestions ?? ''}</span>
-            </button>
-          )}
-        </div>
-        {!showSuggestions && (
-          <div className="row" style={{ gap: 8 }}>
-            <label htmlFor="idev" className="sr-only">Device</label>
-            <select id="idev" className="input sm filter-select" value={device} onChange={(e) => set({ device: e.target.value, id: null })}>
-              <option value="">All devices</option>
-              {data?.devices.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.count})</option>)}
-            </select>
-            <form className="search" style={{ width: 240 }} onSubmit={(e) => { e.preventDefault(); set({ q: q.trim(), id: null }); }}>
-              <Icon name="search" size={14} />
-              <label htmlFor="iq" className="sr-only">Search incidents</label>
-              <input id="iq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, device or key" />
-              {params.get('q') && <button type="button" className="link" onClick={() => { setQ(''); set({ q: null, id: null }); }}>Clear</button>}
-            </form>
-          </div>
+      <div className="tabs-line" role="group" aria-label="Status">
+        {STATUSES.map(([k, label]) => (
+          <button key={k} type="button" className={status === k && !showSuggestions ? 'on' : ''} onClick={() => set({ status: k, id: null, view: null })}>
+            {label}{k === status && !showSuggestions && total != null && <small>{total}</small>}
+          </button>
+        ))}
+        {(data?.suggestions > 0 || showSuggestions) && (
+          <button type="button" className={showSuggestions ? 'on' : ''} onClick={() => set({ view: showSuggestions ? null : 'suggested', id: null })}>
+            Suggested by the agent<small>{data?.suggestions ?? ''}</small>
+          </button>
         )}
       </div>
+      {!showSuggestions && (
+        <div className="bar-tools">
+          <form className="search" style={{ width: 300 }} onSubmit={(e) => { e.preventDefault(); set({ q: q.trim(), id: null }); }}>
+            <Icon name="search" size={15} />
+            <label htmlFor="iq" className="sr-only">Search incidents</label>
+            <input id="iq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, device or INC number" />
+            {params.get('q') && <button type="button" className="link" onClick={() => { setQ(''); set({ q: null, id: null }); }}>Clear</button>}
+          </form>
+          <Select label="Level" value={level} onChange={(v) => set({ level: v })}
+            options={[{ value: '', label: 'All', count: total }, ...(levels ? [4, 3, 2, 1].map((n) => ({ value: String(n), label: levels[n - 1].name, count: data.by_level[String(n)] })) : [])]} />
+          <Select label="Device" value={device} onChange={(v) => set({ device: v, id: null })}
+            options={[{ value: '', label: 'All' }, ...(data?.devices || []).map((d) => ({ value: d.id, label: d.name, count: d.count }))]} />
+        </div>
+      )}
 
       {showSuggestions ? (
         <section className="card" aria-label="Suggested by the agent">

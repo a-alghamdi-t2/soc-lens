@@ -1,17 +1,14 @@
 import { KASPERSKY_COLOR, KASPERSKY_SEV, LEVEL_COLOR, LEVEL_NAMES } from '../api.js';
 import { Link } from 'react-router-dom';
-import Icon from './Icon.jsx';
 
 // Small shared pieces: severities, the source of an alert, a device name, empty states and page headers.
 
-// Every "how bad" is the same soft chip (12/05), coloured through --c.
-// Kaspersky's severity: a glowing dot and the word.
+// Every "how bad" is a small coloured square and the word (batch 8), coloured through --c.
 export function KSev({ value }) {
   if (!value) return <span className="sev none" title="Kaspersky gave no severity">–</span>;
   return <span className="sev" style={{ '--c': KASPERSKY_COLOR[value] }} title={`Kaspersky severity ${value} of 4`}><i />{KASPERSKY_SEV[value]}</span>;
 }
 
-// The agent's severity: four bars, filled up to the value, then "3/4".
 // An incident's level (batch 6): a coloured badge with the team's name for it.
 export function Level({ value, names }) {
   if (!value) return <span className="sev none">–</span>;
@@ -23,15 +20,12 @@ export function Level({ value, names }) {
 export function TypeTag({ rule, name, size = 13 }) {
   const threat = rule === 'threat';
   return (
-    <span className="src" title={threat ? `Threat (${name})` : name}>
-      <Icon name={threat ? 'shield' : 'events'} size={size} color={threat ? 'var(--crit)' : 'var(--faint)'} />
-      <span className="ell">{threat ? 'Threat' : name || 'Event'}</span>
-    </span>
+    <span className="src ell" title={threat ? `Threat (${name})` : name} data-size={size}>{threat ? 'Threat' : name || 'Event'}</span>
   );
 }
 
 export function Device({ name, size = 14 }) {
-  return <span className="dev"><Icon name="devices" size={size} /><span className="ell">{name}</span></span>;
+  return <span className="dev ell" data-size={size}>{name}</span>;
 }
 
 export function Empty({ text }) {

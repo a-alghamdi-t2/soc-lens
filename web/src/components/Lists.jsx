@@ -39,7 +39,10 @@ export function AlertTable({ items, selected, href, onPick, compact = false, sho
             <td>
               <div className="t1 ell" title={i.title}>{i.title}</div>
               <div className="t2">
-                <TypeTag rule={i.rule_id} name={i.type_name} />
+                {/* the second line adds what the title doesn't say: the type, or how many events */}
+                {i.rule_id !== 'threat' && i.type_name && i.title.startsWith(i.type_name.split(': ').pop())
+                  ? <span className="src">{plural(i.event_count, 'event')}</span>
+                  : <TypeTag rule={i.rule_id} name={i.type_name} />}
                 {compact && showDevice && i.device_names.length > 0 && <Device name={i.device_names.join(', ')} size={13} />}
                 {i.status === 'closed' && <span className="status"><i style={{ background: 'var(--ok)' }} />Closed</span>}
                 {i.looks_resolved && <span className="tag-ok" title="The agent thinks this is resolved. Open it to close or dismiss."><Icon name="check" size={12} />Looks resolved</span>}

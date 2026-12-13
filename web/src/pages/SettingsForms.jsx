@@ -3,6 +3,7 @@ import { api, when } from '../api.js';
 import Icon from '../components/Icon.jsx';
 import NumberField from '../components/NumberField.jsx';
 import Switch from '../components/Switch.jsx';
+import Select from '../components/Select.jsx';
 import { useData } from '../useData.js';
 import Loader from '../components/Loader.jsx';
 import { toast } from '../components/Toast.jsx';
@@ -112,7 +113,7 @@ export function HealthSettings() {
           <p className="hint">A device's health is the sum of the weights of the checks it passes. If a check marked Critical fails, the device is Critical whatever its score.</p>
           <div className="weight-bar" aria-label={`Weights add up to ${total}%`}>
             {on.map((c, k) => <span key={c.id} title={`${c.label}: ${e.draft.checks[c.id].weight}%`}
-              style={{ flex: Number(e.draft.checks[c.id].weight) || 0, background: `hsl(${232 + (k % 5) * 9} ${70 - (k % 2) * 12}% ${70 - (k % 3) * 7}%)` }} />)}
+              style={{ flex: Number(e.draft.checks[c.id].weight) || 0, background: k % 2 ? 'var(--accent-text)' : 'var(--accent)' }} />)}
             {total < 100 && <span style={{ flex: 100 - total, background: 'transparent' }} />}
           </div>
           <span className={`total ${good ? 'good' : 'bad'}`} style={{ alignSelf: 'flex-start' }}>{good ? 'Weights add up to 100%' : `Weights add up to ${total}%. They must make 100%.`}</span>
@@ -191,9 +192,8 @@ export function AgentSettings() {
               <div key={k} className="form-row">
                 <label htmlFor={k}><span>{label}</span>{hint && <span className="muted">{hint}</span>}</label>
                 {Array.isArray(kind) ? (
-                  <select id={k} className="input" value={e.draft[k]} onChange={(ev) => set(k, Number(ev.target.value))}>
-                    {kind.map((n) => <option key={n} value={n}>{n} of 4</option>)}
-                  </select>
+                  <Select id={k} ariaLabel={label} value={String(e.draft[k])} onChange={(v) => set(k, Number(v))}
+                    options={kind.map((n) => ({ value: String(n), label: `${n} of 4` }))} />
                 ) : kind === 'bool' ? (
                   <Switch on={e.draft[k]} label={label} onChange={(x) => set(k, x)} />
                 ) : kind === 'list' ? (
@@ -400,9 +400,9 @@ export function IncidentSettings() {
         <div className="form-rows">
           {[['open', 'The agent opens incidents', 'It opens and adds to incidents itself; people can change or close them.'],
             ['suggest', 'The agent suggests, an analyst confirms', 'What it would do waits on the Incidents page under "Suggested by the agent".']].map(([k, l, d]) => (
-            <label key={k} className="form-row radio-row" style={{ cursor: 'pointer' }}>
-              <span className="lbl"><span>{l}</span><span className="muted">{d}</span></span>
+            <label key={k} className="choice-row">
               <input type="radio" name="mode" checked={v.mode === k} onChange={() => set('mode', k)} />
+              <span><span className="t">{l}</span><span className="muted">{d}</span></span>
             </label>
           ))}
         </div>
@@ -462,8 +462,8 @@ export function NotificationSettings() {
         {v.incidents_on && (
           <div className="form-rows" style={{ borderTop: '1px solid var(--line)' }}>
             <div className="form-row"><label htmlFor="ml"><span>From this level</span><span className="muted">Incidents at this level or above send an email.</span></label>
-              <select id="ml" className="input" value={v.min_level} onChange={(ev) => set('min_level', Number(ev.target.value))}>
-                {(data.incidents?.value.levels || []).map((lv, n) => <option key={n} value={n + 1}>{n === 3 ? `${lv.name} only` : `${lv.name} or higher`}</option>)}</select></div>
+              <Select id="ml" ariaLabel="From this level" align="right" value={String(v.min_level)} onChange={(x) => set('min_level', Number(x))}
+                options={(data.incidents?.value.levels || []).map((lv, n) => ({ value: String(n + 1), label: n === 3 ? `${lv.name} only` : `${lv.name} or higher` }))} /></div>
             <div className="form-row"><label htmlFor="gap"><span>At most one email every (minutes)</span><span className="muted">Incidents opened meanwhile go into the next email.</span></label>
               <NumberField id="gap" value={v.min_minutes_between} min={0} max={1440} onChange={(x) => set('min_minutes_between', x)} /></div>
             <div className="form-row"><label htmlFor="mx"><span>Incidents per email</span><span className="muted">The rest wait for the next email.</span></label>
@@ -480,8 +480,10 @@ export function NotificationSettings() {
         {v.weekly_on && (
           <div className="form-row" style={{ borderTop: '1px solid var(--line)' }}><div className="lbl"><span>Send it every</span><span className="muted">Asia/Riyadh time. It covers the 7 days before.</span></div>
             <div className="row" style={{ gap: 8 }}>
-              <select className="input" style={{ width: 150 }} aria-label="Day" value={v.weekly_day} onChange={(ev) => set('weekly_day', Number(ev.target.value))}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>
-              <select className="input" style={{ width: 100 }} aria-label="Hour" value={v.weekly_hour} onChange={(ev) => set('weekly_hour', Number(ev.target.value))}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}</select>
+              <Select ariaLabel="Day" align="right" value={String(v.weekly_day)} onChange={(x) => set('weekly_day', Number(x))}
+                options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
+              <Select ariaLabel="Hour" align="right" search={false} value={String(v.weekly_hour)} onChange={(x) => set('weekly_hour', Number(x))}
+                options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:00` }))} />
             </div></div>
         )}
       </section>

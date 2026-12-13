@@ -127,7 +127,7 @@ export default function Database() {
       const a = Object.assign(document.createElement('a'), { href: url, download: name });
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('Downloaded', `${name} · ${all.rows.length.toLocaleString('en-US')} rows${all.more ? ' (the first 10,000)' : ''}`);
+      toast('Downloaded', `${name}, ${all.rows.length.toLocaleString('en-US')} rows${all.more ? ' (the first 10,000)' : ''}`);
     } catch (err) { toast.error('Could not download', err.message); }
   }
 
@@ -168,7 +168,7 @@ export default function Database() {
                 onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } }} />
             </div>
             <div className="card-f db-bar">
-              <span className="db-lock"><Icon name="lock" size={12} />Read only · {data?.seconds ?? 10} s · {data?.page_size ?? 50} rows a page</span>
+              <span className="db-lock"><Icon name="lock" size={12} />Read only, up to {data?.seconds ?? 10} seconds, {data?.page_size ?? 50} rows a page</span>
               <span className="small faint">Ctrl + Enter</span>
               <button type="button" className="btn primary sm" onClick={run} disabled={busy || !sql.trim()}><Icon name="play" size={12} />Run</button>
             </div>
@@ -190,7 +190,7 @@ export default function Database() {
               <h2>Result</h2>
               {result && !busy && !error && (
                 <div className="row" style={{ gap: 12 }}>
-                  <span className="small faint">{result.total != null ? `${result.total.toLocaleString('en-US')} rows` : `${result.rows.length}${result.more ? '+' : ''} rows`} · {result.ms} ms</span>
+                  <span className="small faint">{result.total != null ? `${result.total.toLocaleString('en-US')} rows` : `${result.rows.length}${result.more ? '+' : ''} rows`} in {result.ms} ms</span>
                   {result.rows.length > 0 && <button type="button" className="btn sm" onClick={copyJson}><Icon name="copy" size={13} />Copy JSON</button>}
                   {result.rows.length > 0 && <button type="button" className="btn sm" onClick={downloadCsv}><Icon name="download" size={13} />Download CSV</button>}
                 </div>

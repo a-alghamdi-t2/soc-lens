@@ -6,6 +6,7 @@ import { useData } from '../useData.js';
 import AskPanel from './Ask.jsx';
 import Icon from './Icon.jsx';
 import { Mark } from './Logo.jsx';
+import LoadingLine from './LoadingLine.jsx';
 import { savedTheme, setTheme } from '../theme.js';
 
 function readFolded() {
@@ -57,7 +58,8 @@ export default function Shell() {
     return () => window.removeEventListener('keydown', key);
   }, [canAsk]);
 
-  const count = { incidents: counts?.incidents_open, alerts: counts?.alerts_open, actions: counts?.actions_waiting };
+  // Numbers only on what waits for a person (batch 8).
+  const count = { incidents: counts?.incidents_open, actions: counts?.actions_waiting };
   const groups = [...new Set(MENU.map((m) => m.group))];
   const nav = ({ isActive }) => `nav${isActive ? ' active' : ''}`;
   const [scrolled, setScrolled] = useState(false);
@@ -69,10 +71,11 @@ export default function Shell() {
 
   return (
     <div className={`app${folded ? ' folded' : ''}`}>
+      <LoadingLine />
       <nav className="side" aria-label="Main">
         <button type="button" className="brand" onClick={() => setFolded(!folded)} title={folded ? 'Open the menu' : 'Fold the menu'}
           aria-label={folded ? 'Open the menu' : 'Fold the menu'}>
-          <span className="mark"><Mark size={19} /></span>
+          <span className="mark"><Mark size={22} /></span>
           <span className="name">soc-lens</span>
           <span className="fold"><Icon name="panel" size={15} /></span>
         </button>
@@ -110,7 +113,7 @@ export default function Shell() {
         <header className={`top${scrolled ? ' scrolled' : ''}`}>
           {canAsk && (
             <button type="button" className="ask-open" onClick={() => setAsking(true)}>
-              <Icon name="spark" size={15} /><span className="ell">Ask soc-lens about devices, alerts or events</span><span className="kbd hide-sm">Ctrl K</span>
+              <Icon name="search" size={15} /><span className="ell">Ask soc-lens about devices, alerts or events</span><span className="kbd hide-sm">Ctrl K</span>
             </button>
           )}
           <span className="spacer" />

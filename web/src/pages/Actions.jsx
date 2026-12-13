@@ -153,7 +153,6 @@ function ActionCard({ a, canApprove, onChanged }) {
   return (
     <article id={actKey(a.id)} className={`card action${a.status === 'pending' ? ' waiting' : ''}`}>
       <div className="action-top">
-        <span className="action-icon"><Icon name="actions" size={15} /></span>
         <div className="col">
           <div className="action-title">
             <span className="key">{actKey(a.id)}</span>{a.template_name}

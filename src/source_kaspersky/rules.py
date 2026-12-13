@@ -135,7 +135,7 @@ class KasperskyRules:
     @staticmethod
     def _event_title(events, device) -> str:
         """A short title (12/10): what happened, on which device, and one telling detail if the event has one
-        ("… on PC-1 · relay-1.net.anydesk.com"). The full text stays in the events below the title."""
+        ("… on PC-1: relay-1.net.anydesk.com", or "… on PC-1 (3 notices)"; no middle dots, batch 8). The full text stays in the events below the title."""
         e = events[0]
         texts = _distinct(events, "description")
         if e["event_type"] == "KLSRV_HOST_STATUS_CRITICAL" and texts:
@@ -145,7 +145,7 @@ class KasperskyRules:
         if e["event_type"] == "KLPRCI_TaskState" and e.get("task_name"):
             name = f"{e['task_name']}: {name}"  # "Update: Failed on PC-1"
         hints = [h for h in _distinct([{"h": _hint(t)} for t in texts], "h") if h.rstrip(".") != name]
-        tail = f" · {hints[0]}" if len(hints) == 1 else f" · {len(texts)} notices" if len(texts) > 1 else ""
+        tail = f": {hints[0]}" if len(hints) == 1 else f" ({len(texts)} notices)" if len(texts) > 1 else ""
         return _cut(f"{name} on {device}{tail}", 200)
 
     def _threat(self, events, device, now) -> Verdict:

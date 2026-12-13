@@ -8,6 +8,7 @@ import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import Pager from '../components/Pager.jsx';
 import Popup from '../components/Popup.jsx';
+import Select from '../components/Select.jsx';
 import { useData } from '../useData.js';
 
 // The Events page (batch 7, 12/13): every event soc-lens collected, also those that never became an alert.
@@ -68,7 +69,7 @@ function Chart({ s, onPick }) {
       {hover != null && (
         <g className="chart-tip" transform={`translate(${Math.min(R - 80, Math.max(L + 80, L + hover * w + w / 2))},${Math.max(T + 14, y(totals[hover]) - 18)})`}>
           <rect x="-80" y="-13" width="160" height="25" rx="8" />
-          <text y="4" textAnchor="middle">{s.unit === 'hour' ? `${s.buckets[hover].t.slice(5, 10)} ${label(s.buckets[hover].t)}:00` : s.buckets[hover].t.slice(0, 10)} · {totals[hover].toLocaleString()}</text>
+          <text y="4" textAnchor="middle">{s.unit === 'hour' ? `${s.buckets[hover].t.slice(5, 10)} ${label(s.buckets[hover].t)}:00` : s.buckets[hover].t.slice(0, 10)}: {totals[hover].toLocaleString()}</text>
         </g>
       )}
     </svg>
@@ -212,27 +213,18 @@ export default function Events() {
             <input id="evq" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Object, threat, user, hash or text" />
             {params.get('q') && <button type="button" className="link" onClick={() => { setQ(''); set({ q: null }); }}>Clear</button>}
           </form>
-          <a className="btn sm" href={`${BASE}/api/events/export?${fq}`} download><Icon name="download" size={13} />Download CSV</a>
+          <a className="btn" href={`${BASE}/api/events/export?${fq}`} download><Icon name="download" size={15} />Download CSV</a>
         </div>
       </div>
 
       <div className="toolbar" style={{ marginTop: -4 }}>
         <div className="row wrap" style={{ gap: 8 }}>
-          <label className="sr-only" htmlFor="ev-dev">Device</label>
-          <select id="ev-dev" className="input sm filter-select" value={params.get('device') || ''} onChange={(ev) => set({ device: ev.target.value })}>
-            <option value="">All devices</option>
-            {options.data?.devices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          <label className="sr-only" htmlFor="ev-grp">Group</label>
-          <select id="ev-grp" className="input sm filter-select" value={params.get('group') || ''} onChange={(ev) => set({ group: ev.target.value })}>
-            <option value="">All groups</option>
-            {options.data?.groups.map((g) => <option key={g} value={g}>{g}</option>)}
-          </select>
-          <label className="sr-only" htmlFor="ev-type">Add an event type</label>
-          <select id="ev-type" className="input sm filter-select" value="" onChange={(ev) => addType(ev.target.value)}>
-            <option value="">{types.length ? 'Add an event type' : 'All event types'}</option>
-            {options.data?.types.filter((t) => !types.includes(t.key)).map((t) => <option key={t.key} value={t.key}>{t.name} ({t.count.toLocaleString()})</option>)}
-          </select>
+          <Select label="Device" value={params.get('device') || ''} onChange={(v) => set({ device: v })}
+            options={[{ value: '', label: 'All' }, ...(options.data?.devices || []).map((d) => ({ value: d.id, label: d.name }))]} />
+          <Select label="Group" value={params.get('group') || ''} onChange={(v) => set({ group: v })}
+            options={[{ value: '', label: 'All' }, ...(options.data?.groups || []).map((g) => ({ value: g, label: g }))]} />
+          <Select label="Type" value="" placeholder={types.length ? `${types.length} chosen, add one` : 'All'} onChange={(v) => addType(v)}
+            options={(options.data?.types || []).filter((t) => !types.includes(t.key)).map((t) => ({ value: t.key, label: t.name, count: t.count }))} />
           <div className="seg" role="group" aria-label="In an alert">
             {[['any', 'Any'], ['yes', 'In an alert'], ['no', 'Not in one']].map(([k, label]) => <button key={k} type="button" className={inAlert === k ? 'on' : ''} onClick={() => set({ in_alert: k === 'any' ? null : k })}>{label}</button>)}
           </div>
@@ -262,7 +254,7 @@ export default function Events() {
         {summary.data && (
           <div className="ev-grid">
             <div className="ev-chart-box">
-              <div className="card-h" style={{ padding: '0 0 8px' }}><h2><Icon name="events" size={15} color="var(--accent)" />{summary.data.total.toLocaleString()} events<span className="faint">by {summary.data.unit}</span></h2></div>
+              <div className="card-h" style={{ padding: '0 0 8px' }}><h2>{summary.data.total.toLocaleString()} events<span className="faint">by {summary.data.unit}</span></h2></div>
               {summary.data.total ? <Chart s={summary.data} onPick={pickBucket} /> : <Empty text="No events in this range." />}
             </div>
             <div className="ev-tops">
@@ -299,7 +291,7 @@ export default function Events() {
                     <td><Device name={e.subject_device_name || e.reporter_device_name || '–'} /></td>
                     <td>
                       <div className="t1 ell" title={e.name}>{e.name || e.event_type}</div>
-                      <div className="t2 ell">{[e.threat_name, e.object_name, e.task_name, e.user_name].filter(Boolean).join(' · ') || <span className="faint">{e.event_type}</span>}</div>
+                      <div className="t2 ell">{[e.threat_name, e.object_name, e.task_name, e.user_name].filter(Boolean).join(', ') || <span className="faint">{e.event_type}</span>}</div>
                     </td>
                     <td><KSev value={e.vendor_severity} /></td>
                     <td>{e.alert_id ? (user.pages.includes('alerts')

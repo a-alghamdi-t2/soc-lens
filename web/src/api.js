@@ -8,7 +8,18 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export async function api(path, { method = 'GET', body } = {}) {
+// How many API calls are running now; the loading line at the top listens for changes.
+export let loadingCalls = 0;
+const setLoading = (d) => { loadingCalls += d; window.dispatchEvent(new Event('soc-lens:loading')); };
+
+// `quiet: true` (background refreshes) does not show the line.
+export async function api(path, opts = {}) {
+  if (opts.quiet) return call(path, opts);
+  setLoading(1);
+  try { return await call(path, opts); } finally { setLoading(-1); }
+}
+
+async function call(path, { method = 'GET', body } = {}) {
   const res = await fetch(`${BASE}/api${path}`, {
     method,
     credentials: 'same-origin',
