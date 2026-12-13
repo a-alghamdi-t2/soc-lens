@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from source_kaspersky.agent_context import (
-    DEVICE_KEY_SQL, KSC_STATUS, PROTECTION_STATES, event_select, fmt_time, incident_severities, render_events,
+    DEVICE_KEY_SQL, KSC_STATUS, PROTECTION_STATES, event_select, fmt_time, alert_severities, render_events,
 )
 from source_kaspersky.health import evaluate, load_settings as load_health_settings
 from source_kaspersky.parse import SOURCE
@@ -62,9 +62,9 @@ class GetDeviceArgs(_Args):
     device: str = Field(description="Device name (as in KSC) or device id")
 
 
-class GetIncidentsArgs(_Args):
+class GetAlertsArgs(_Args):
     device: str = Field(description="Device name (as in KSC) or device id")
-    since: str | None = Field(None, description="Only incidents that started on or after this date/time")
+    since: str | None = Field(None, description="Only alerts that started on or after this date/time")
     status: Literal["open", "closed", "any"] = Field("any", description="open, closed or any")
 
 
@@ -180,7 +180,7 @@ def get_device(env: ToolEnv, a: GetDeviceArgs) -> str:
     return "\n".join(lines)
 
 
-def get_incidents(env: ToolEnv, a: GetIncidentsArgs) -> str:
+def get_alerts(env: ToolEnv, a: GetAlertsArgs) -> str:
     key, name = _device(env, a.device)
     where = ["source = %s", "source_instance = %s", "%s = ANY(device_ids)"]
     params: list[Any] = [SOURCE, env.instance, key]
@@ -192,16 +192,16 @@ def get_incidents(env: ToolEnv, a: GetIncidentsArgs) -> str:
         params.append(a.status)
     with env.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(f"SELECT id, rule_id, vendor_severity, agent_severity, status, title, event_count, first_seen, last_seen, "
-                    f"details FROM incidents WHERE {' AND '.join(where)} ORDER BY first_seen", params)
+                    f"details FROM alerts WHERE {' AND '.join(where)} ORDER BY first_seen", params)
         rows = cur.fetchall()
-    lines = [f"Incidents for {name} ({a.status}{', since ' + a.since if a.since else ''}): {len(rows)}"]
+    lines = [f"Alerts for {name} ({a.status}{', since ' + a.since if a.since else ''}): {len(rows)}"]
     for i in rows:
-        lines.append(f"#{i['id']} {i['rule_id']}, {i['status']} ({incident_severities(i)}): {i['title']} "
+        lines.append(f"#{i['id']} {i['rule_id']}, {i['status']} ({alert_severities(i)}): {i['title']} "
                      f"({i['event_count']} events, "
                      f"{fmt_time(i['first_seen'], env.tz)} to {fmt_time(i['last_seen'], env.tz)})")
     if not rows:
         lines.append("none")
-    lines.append("To see an incident's events, use get_events with its time range.")
+    lines.append("To see an alert's events, use get_events with its time range.")
     return "\n".join(lines)
 
 
@@ -284,8 +284,8 @@ TOOLS = {t.name: t for t in [
     Tool("get_device", "Full state and every health check of any device. The run's own device is already summarised "
          "in your context; use this for another device (e.g. one found by find_related) or when you need exact times, "
          "IP, domain or the checks that passed.", GetDeviceArgs, get_device),
-    Tool("get_incidents", "A device's incidents (open, closed or any), optionally since a date.",
-         GetIncidentsArgs, get_incidents),
+    Tool("get_alerts", "A device's alerts (open, closed or any), optionally since a date.",
+         GetAlertsArgs, get_alerts),
     Tool("find_related", "Where a SHA256 hash or a threat name was seen, on every device.",
          FindRelatedArgs, find_related),
     Tool("get_fleet_stats", "How common an event type is across all devices (today, 7 and 30 days), and which devices "

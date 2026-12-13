@@ -2,7 +2,7 @@
 
 Run from the soc-lens folder:
   python scripts\\facts.py --device LAB-PC01
-  python scripts\\facts.py --retire 7 --reason "Only restates the incident" --by sara
+  python scripts\\facts.py --retire 7 --reason "Only restates the alert" --by sara
 
 Retiring keeps the fact and its history (who, when, why); it just stops being shown to the agent.
 """

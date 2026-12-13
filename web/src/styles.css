@@ -991,3 +991,36 @@ button.ring-card { cursor: pointer; background: var(--panel); }
 .at-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-bg); color: var(--accent-text); }
 .at-label { font-size: 13.5px; font-weight: 550; }
 .at-num { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.3px; }
+
+/* Alerts: by event type (12/13) */
+.type-board { display: grid; gap: 2px; padding: 4px 10px 12px; }
+.type-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 2fr) 44px 150px; align-items: center; gap: 12px;
+  padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  transition: background 0.15s, border-color 0.15s; }
+.type-row:hover { background: var(--hover); }
+.type-row.on { border-color: color-mix(in srgb, var(--c) 55%, var(--line)); background: color-mix(in srgb, var(--c) 8%, transparent); }
+.type-name { font-size: 13px; font-weight: 550; display: flex; align-items: center; gap: 6px; }
+.type-track { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.type-track span { display: block; height: 100%; border-radius: 4px; background: var(--c); transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.type-pct { font-size: 12.5px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.type-n { font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 760px) { .type-row { grid-template-columns: minmax(0, 1fr) 44px; } .type-track, .type-n { display: none; } }
+.radio-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; cursor: pointer; }
+.radio-row input { margin-top: 3px; accent-color: var(--accent); }
+.radio-row.off { opacity: 0.5; cursor: not-allowed; }
+
+/* Settings: event types (12/13) */
+.et-head, .et-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px 88px 64px 64px; align-items: center; gap: 12px; padding: 10px 16px; }
+.et-head { font-size: 11.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid var(--line); }
+.et-row { border-bottom: 1px solid var(--line); }
+.et-row:last-child { border-bottom: 0; }
+.et-row.off .et-name { color: var(--muted); }
+.et-name { font-size: 13.5px; font-weight: 550; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.et-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.et-sample { font-size: 12px; color: var(--faint); margin-top: 4px; white-space: pre-line; max-height: 3.2em; overflow: hidden; }
+.et-n { font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
+.et-sw { display: flex; justify-content: center; }
+.badge.new { background: var(--accent-bg); color: var(--accent-text); }
+.et-ignored { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.center { text-align: center; }
+.chip.sm { height: 26px; padding: 0 8px 0 10px; font-size: 12px; gap: 4px; }

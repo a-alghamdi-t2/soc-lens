@@ -129,13 +129,13 @@ def test_settings_need_the_ability(site):
 
 def test_change_log_lists_every_kind(site):
     app, admin, ids = site
-    admin.post(f"/api/incidents/{ids['threat']}/close", json={"note": "lab"})
+    admin.post(f"/api/alerts/{ids['threat']}/close", json={"note": "lab"})
     admin.post("/api/actions", json={"template_id": "108", "device_ids": [SRV], "reason": "check"})
     everything = admin.get("/api/changelog").json()["items"]
     keys = [x["key"] for x in everything]
-    assert any(k.startswith("action:") for k in keys) and f"incident:{ids['threat']}" in keys
+    assert any(k.startswith("action:") for k in keys) and f"alert:{ids['threat']}" in keys
     assert any(k.startswith("user:") for k in keys)
-    assert all(x["key"].startswith("incident:") for x in admin.get("/api/changelog?kind=incidents").json()["items"])
+    assert all(x["key"].startswith("alert:") for x in admin.get("/api/changelog?kind=alerts").json()["items"])
     page = admin.get("/api/changelog?before=" + str(everything[0]["id"])).json()["items"]
     assert page[0]["id"] < everything[0]["id"]
-    assert admin.get("/api/changelog?q=incident").json()["items"][0]["key"] == f"incident:{ids['threat']}"
+    assert admin.get("/api/changelog?q=alert").json()["items"][0]["key"] == f"alert:{ids['threat']}"

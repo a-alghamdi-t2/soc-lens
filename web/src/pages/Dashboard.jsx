@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { TAB_INFO, actKey, ago, api, incKey, ntfKey, plural, refreshCounts } from '../api.js';
+import { KASPERSKY_COLOR, KASPERSKY_SEV, actKey, ago, api, alrKey, plural, refreshCounts, seesSettings } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { ASev, Device, Empty, HealthBar, scoreColor } from '../components/Bits.jsx';
-import { IncidentTable } from '../components/Lists.jsx';
+import { AlertTable } from '../components/Lists.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import { toast } from '../components/Toast.jsx';
@@ -146,10 +146,10 @@ function QItem({ it, leaving }) {
 function NeedsYou({ user, can }) {
   const canApprove = user.is_admin || user.abilities.includes('approve_actions');
   const acts = useData(can('actions') && canApprove ? '/actions?group=waiting' : null, 30);
-  const resolved = useData(can('incidents') ? '/incidents?resolved=1' : null, 60);
-  const notes = useData(can('notifications') ? '/notifications?status=new' : null, 60);
+  const resolved = useData(can('alerts') ? '/alerts?resolved=1' : null, 60);
+  const counts = useData(seesSettings(user) ? '/counts' : null, 60);
   const [leaving, setLeaving] = useState(new Set());
-  const wanted = [[can('actions') && canApprove, acts], [can('incidents'), resolved], [can('notifications'), notes]];
+  const wanted = [[can('actions') && canApprove, acts], [can('alerts'), resolved]];
   const loading = wanted.some(([on, x]) => on && !x.data && !x.error);
 
   async function run(key, call, done, reload) {
@@ -174,18 +174,15 @@ function NeedsYou({ user, can }) {
     })),
     ...(resolved.data?.items || []).map((i) => ({
       key: `r${i.id}`, kind: 'Looks resolved', c: 'var(--ok)', icon: 'check',
-      title: i.title, sub: `${incKey(i.id)} · the agent thinks it's over · ${ago(i.last_seen)}`,
-      acts: <Link className="btn sm" to={`/incidents?resolved=1&id=${i.id}`}>Review</Link>,
+      title: i.title, sub: `${alrKey(i.id)} · the agent thinks it's over · ${ago(i.last_seen)}`,
+      acts: <Link className="btn sm" to={`/alerts?resolved=1&id=${i.id}`}>Review</Link>,
     })),
-    ...(notes.data?.items || []).map((n) => ({
-      key: `n${n.id}`, kind: 'New notification', c: 'var(--accent)', icon: 'bell',
-      title: n.title, sub: `${ntfKey(n.id)} · ${n.device_names.join(', ')} · ${ago(n.last_seen)}`,
-      acts: <>
-        <button type="button" className="btn sm" onClick={() => run(`n${n.id}`, () => api(`/notifications/${n.id}/handled`, { method: 'POST' }),
-          ['Marked handled', `${ntfKey(n.id)} is done.`], notes.reload)}><Icon name="check" size={14} />Handled</button>
-        <Link className="btn sm quiet" to={`/notifications?id=${n.id}`}>Open</Link>
-      </>,
-    })),
+    ...(counts.data?.new_types > 0 ? [{
+      key: 'types', kind: 'New event types', c: 'var(--accent)', icon: 'events',
+      title: `${plural(counts.data.new_types, 'new event type')} to look at`,
+      sub: 'Choose if they show in Alerts and go to the agent',
+      acts: <Link className="btn sm" to="/settings/event-types">Review</Link>,
+    }] : []),
   ];
 
   return (
@@ -204,14 +201,14 @@ function NeedsYou({ user, can }) {
   );
 }
 
-// "Agent today" (12/10): what the incident agent did since midnight and what waits for a person, each a link.
+// "Agent today" (12/10): what the alert agent did since midnight and what waits for a person, each a link.
 // (Alerts and their numbers come with the Alerts page, batch 5.)
 function AgentToday({ t, can }) {
   const rows = [
-    ['spark', 'Incident reviews today', t.reviews, t.failed ? `${t.failed} failed` : null, null],
-    ['check', 'Looks resolved', t.looks_resolved, 'waiting for a person to close or dismiss', can('incidents') ? '/incidents?resolved=1' : null],
+    ['spark', 'Alert reviews today', t.reviews, t.failed ? `${t.failed} failed` : null, null],
+    ['check', 'Looks resolved', t.looks_resolved, 'waiting for a person to close or dismiss', can('alerts') ? '/alerts?resolved=1' : null],
     ['inbox', 'Memory to review', t.memory_waiting, t.memory_devices ? `on ${plural(t.memory_devices, 'device')}` : null, can('devices') ? '/devices' : null],
-    ['incidents', 'Open incidents', t.open_incidents, null, can('incidents') ? '/incidents' : null],
+    ['alerts', 'Open alerts', t.open_alerts, null, can('alerts') ? '/alerts' : null],
   ];
   return (
     <section className="card insight" aria-label="Agent today">
@@ -235,13 +232,14 @@ function AgentToday({ t, can }) {
   );
 }
 
-function SourceBar({ counts }) {
-  const keys = ['kaspersky', 'rules', 'agent'].filter((k) => k === 'kaspersky' || counts[k] > 0);  // rules make notifications now; sweeps (Agent) are gone
-  const total = keys.reduce((s, k) => s + counts[k], 0);
+// Open alerts by Kaspersky's severity (12/13: alerts no longer have a source).
+function SevBar({ counts }) {
+  const keys = ['4', '3', '2', '1'];
+  const total = keys.reduce((s, k) => s + (counts[k] || 0), 0);
   return (
     <div className="col gap8" style={{ width: '100%' }}>
-      {total > 0 && <div className="stack-bar">{keys.filter((k) => counts[k]).map((k) => <span key={k} style={{ flex: counts[k], background: TAB_INFO[k].color }} />)}</div>}
-      <div className="legend">{keys.map((k) => <span key={k}><i style={{ background: TAB_INFO[k].color }} />{TAB_INFO[k].plural} {counts[k]}</span>)}</div>
+      {total > 0 && <div className="stack-bar">{keys.filter((k) => counts[k]).map((k) => <span key={k} style={{ flex: counts[k], background: KASPERSKY_COLOR[k] }} />)}</div>}
+      <div className="legend">{keys.filter((k) => counts[k]).map((k) => <span key={k}><i style={{ background: KASPERSKY_COLOR[k] }} />{KASPERSKY_SEV[k]} {counts[k]}</span>)}</div>
     </div>
   );
 }
@@ -262,8 +260,8 @@ export default function Dashboard() {
       <Hello user={user} />
 
       <section className="kpis" aria-label="Summary">
-        <Kpi label="Open incidents" to={link('incidents', '/incidents')} foot={<SourceBar counts={d.incidents.by_entry} />}>
-          <span className="num">{d.incidents.open}</span>
+        <Kpi label="Open alerts" to={link('alerts', '/alerts')} foot={<SevBar counts={d.alerts.by_vendor} />}>
+          <span className="num">{d.alerts.open}</span>
         </Kpi>
         <Kpi label="Critical devices" color="var(--crit)" to={link('devices', '/devices')}
           foot={dv.not_reporting ? <span style={{ color: 'var(--warn)' }}>{plural(dv.not_reporting, 'device')} not reporting to KSC</span> : <span>All devices reporting to KSC</span>}>
@@ -282,9 +280,9 @@ export default function Dashboard() {
       <div className="grid-main">
         <div className="stack">
           <NeedsYou user={user} can={can} />
-          <section className="card" aria-label="Open incidents">
-            <div className="card-h"><h2>Open incidents</h2>{can('incidents') && <Link to="/incidents" className="link">All incidents<Icon name="chevron" size={13} /></Link>}</div>
-            <IncidentTable items={d.recent_incidents} compact href={can('incidents') ? (i) => `/incidents?id=${i.id}` : null} empty="No open incidents." />
+          <section className="card" aria-label="Open alerts">
+            <div className="card-h"><h2>Open alerts</h2>{can('alerts') && <Link to="/alerts" className="link">All alerts<Icon name="chevron" size={13} /></Link>}</div>
+            <AlertTable items={d.recent_alerts} compact href={can('alerts') ? (i) => `/alerts?id=${i.id}` : null} empty="No open alerts." />
           </section>
         </div>
         <div className="stack">

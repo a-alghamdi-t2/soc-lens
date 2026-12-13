@@ -34,7 +34,7 @@ class WebSettings(BaseSettings):
 
     @property
     def public_url(self) -> str:
-        """WEB_PUBLIC_URL without a trailing slash, to build links: public_url + "/incidents"."""
+        """WEB_PUBLIC_URL without a trailing slash, to build links: public_url + "/alerts"."""
         return self.web_public_url.rstrip("/")
 
     @property

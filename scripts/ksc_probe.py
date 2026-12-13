@@ -132,7 +132,7 @@ STATUS_MASK_BITS = {
     8: "agent inactive too long", 9: "old license", 10: "too many uncured objects",
     11: "reboot required", 12: "incompatible applications", 13: "vulnerabilities",
     14: "Windows Update data too old", 15: "encryption status", 16: "mobile policy not met",
-    17: "unhandled incidents", 18: "status suggested by the product (HSDP)", 19: "out of disk space",
+    17: "unhandled alerts", 18: "status suggested by the product (HSDP)", 19: "out of disk space",
 }
 # KLHST_WKS_STATUS_ID: 0 OK, 1 Critical, 2 Warning (unofficial source; Critical matched the console in the lab).
 STATUS_IDS = {0: "OK", 1: "Critical", 2: "Warning"}

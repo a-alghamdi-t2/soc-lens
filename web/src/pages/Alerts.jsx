@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { TAB_INFO, ago, api, incKey, plural, refreshCounts, when } from '../api.js';
+import { ago, api, alrKey, hasAbility, plural, refreshCounts, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { ASev, Device, KSev, PageHead, Source } from '../components/Bits.jsx';
-import { EventTimeline, IncidentTable } from '../components/Lists.jsx';
+import { ASev, Device, KSev, PageHead, TypeTag } from '../components/Bits.jsx';
+import Confirm from '../components/Confirm.jsx';
+import { EventTimeline, AlertTable } from '../components/Lists.jsx';
 import { Clamp, Fold, Rec, Steps } from '../components/Detail.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
@@ -17,52 +18,63 @@ const STATUSES = [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']];
 
 function Detail({ id, onChanged, onClose }) {
   const { user } = useAuth();
-  const { data: i, error, setData, reload } = useData(id ? `/incidents/${id}` : null);
+  const { data: i, error, setData, reload } = useData(id ? `/alerts/${id}` : null);
   const [note, setNote] = useState('');
   const [closing, setClosing] = useState(false);
   const [msg, setMsg] = useState('');
-  useEffect(() => { setNote(''); setClosing(false); setMsg(''); }, [id]);
-  const canClose = user.is_admin || user.abilities.includes('close_incidents');
+  useEffect(() => { setNote(''); setClosing(false); setMsg(''); setIgnoring(null); }, [id]);
+
+  async function ignore() {
+    try {
+      const r = await api(`/alerts/${id}/ignore`, { method: 'POST', body: { everywhere: ignoring.everywhere, close_open: ignoring.close } });
+      setIgnoring(null); reload(); onChanged(); refreshCounts();
+      toast(ignoring.everywhere ? 'Type turned off' : 'Ignored on this device',
+        `${i.type_name}${r.closed ? `: ${plural(r.closed, 'open alert')} closed` : ''}. Change it back in Settings, Event types.`);
+    } catch (err) { toast.error("Couldn't ignore it", err.message); }
+  }
+  const canClose = user.is_admin || user.abilities.includes('close_alerts');
+  const canTypes = hasAbility(user, 'settings_event_types');
+  const [ignoring, setIgnoring] = useState(null); // { everywhere, close }
 
   async function change(action) {
     setMsg('');
     try {
-      const r = await api(`/incidents/${id}/${action}`, { method: 'POST', body: action === 'close' ? { note } : {} });
+      const r = await api(`/alerts/${id}/${action}`, { method: 'POST', body: action === 'close' ? { note } : {} });
       setData(r); setClosing(false); setNote(''); onChanged(); refreshCounts();
-      if (action === 'close') toast('Incident closed', `${incKey(id)}: ${r.title}`);
-      else toast.info('Incident reopened', `${incKey(id)} is open again.`);
-    } catch (err) { setMsg(err.message); toast.error("Couldn't change the incident", err.message); }
+      if (action === 'close') toast('Alert closed', `${alrKey(id)}: ${r.title}`);
+      else toast.info('Alert reopened', `${alrKey(id)} is open again.`);
+    } catch (err) { setMsg(err.message); toast.error("Couldn't change the alert", err.message); }
   }
 
   async function decide(accept) {
     setMsg('');
     try {
-      const r = await api(`/incidents/${id}/resolve/${i.resolve.id}/${accept ? 'accept' : 'dismiss'}`, { method: 'POST' });
+      const r = await api(`/alerts/${id}/resolve/${i.resolve.id}/${accept ? 'accept' : 'dismiss'}`, { method: 'POST' });
       setData(r); onChanged(); refreshCounts();
-      if (accept) toast('Closed as resolved', `${incKey(id)}: the agent was right.`);
-      else toast.info('Suggestion dismissed', `${incKey(id)} stays open.`);
+      if (accept) toast('Closed as resolved', `${alrKey(id)}: the agent was right.`);
+      else toast.info('Suggestion dismissed', `${alrKey(id)} stays open.`);
     } catch (err) { setMsg(err.message); toast.error("Couldn't save that", err.message); }
   }
 
-  if (error) return <Popup label="Incident" onClose={onClose}><div className="pop-head"><div className="notice error">{error}</div></div></Popup>;
-  if (!i) return <Popup label="Incident" onClose={onClose}><Loader text="Loading the incident" /></Popup>;
+  if (error) return <Popup label="Alert" onClose={onClose}><div className="pop-head"><div className="notice error">{error}</div></div></Popup>;
+  if (!i) return <Popup label="Alert" onClose={onClose}><Loader text="Loading the alert" /></Popup>;
   const reviews = i.verdicts;
   const v = reviews[0];
   const isOpen = i.status === 'open';
 
   const range = i.first_seen && i.last_seen && when(i.first_seen) !== when(i.last_seen) ? `${when(i.first_seen)} → ${when(i.last_seen)}` : when(i.last_seen);
   return (
-    <Popup label={`${incKey(i.id)}: ${i.title}`} onClose={onClose}>
+    <Popup label={`${alrKey(i.id)}: ${i.title}`} onClose={onClose}>
       <div className="pop-head">
         <div className="pop-chips">
-          <span className="key">{incKey(i.id)}</span>
+          <span className="key">{alrKey(i.id)}</span>
           {isOpen ? <span className="badge accent"><span className="dot" />Open</span> : <span className="badge ok"><span className="dot" />Closed</span>}
           <KSev value={i.vendor_severity} />
           <ASev value={i.agent_severity} short />
         </div>
         <h2 className="d-title">{i.title}</h2>
         <div className="pop-meta">
-          <Source tab={i.tab} />
+          <TypeTag rule={i.rule_id} name={i.type_name} />
           {i.device_names.length > 0 && <Device name={i.device_names.join(', ')} size={13} />}
           <span><Icon name="clock" size={13} />{range}</span>
           <span><Icon name="events" size={13} />{plural(i.event_count, 'event')}</span>
@@ -98,11 +110,11 @@ function Detail({ id, onChanged, onClose }) {
           {(v.recommended_action && v.recommended_action !== 'none') && <div><Rec value={v.recommended_action} /></div>}
           {v.timeline?.length > 0 && <Fold label="Timeline" count={v.timeline.length}><Steps timeline={v.timeline} /></Fold>}
           {v.links?.length > 0 && (
-            <Fold label="Related incidents" count={v.links.length}>
+            <Fold label="Related alerts" count={v.links.length}>
               <div className="mini-list">
                 {v.links.map((l) => (
-                  <Link key={l.incident_id} to={`/incidents?status=all&id=${l.incident_id}`} className="mini-item">
-                    <span className="key">{incKey(l.incident_id)}</span><span className="grow muted">{l.reason}</span><Icon name="chevron" size={13} color="var(--faint)" />
+                  <Link key={l.alert_id} to={`/alerts?status=all&id=${l.alert_id}`} className="mini-item">
+                    <span className="key">{alrKey(l.alert_id)}</span><span className="grow muted">{l.reason}</span><Icon name="chevron" size={13} color="var(--faint)" />
                   </Link>
                 ))}
               </div>
@@ -110,7 +122,7 @@ function Detail({ id, onChanged, onClose }) {
           )}
         </div>
       )}
-      {!v && <div className="section"><p className="hint">The agent hasn't reviewed this incident yet.</p></div>}
+      {!v && <div className="section"><p className="hint">The agent hasn't reviewed this alert yet.</p></div>}
 
       {i.actions.length > 0 && (
         <div className="section">
@@ -136,27 +148,83 @@ function Detail({ id, onChanged, onClose }) {
             <form className="close-form" onSubmit={(e) => { e.preventDefault(); change('close'); }}>
               <input className="input" autoFocus value={note} onChange={(e) => setNote(e.target.value)} aria-label="Why is it closed? (optional)"
                 placeholder="Why is it closed? Optional, kept in the change log" />
-              <button className="btn danger"><Icon name="check" size={14} />Close incident</button>
+              <button className="btn danger"><Icon name="check" size={14} />Close alert</button>
               <button type="button" className="btn quiet" onClick={() => setClosing(false)}>Cancel</button>
             </form>
           ) : (
             <>
-              <span className="small faint grow">{isOpen ? 'Done with it? Close it so it leaves the open list.' : 'Closed incidents stay here for the record.'}</span>
+              <span className="small faint grow">{isOpen ? 'Done with it? Close it so it leaves the open list.' : 'Closed alerts stay here for the record.'}</span>
+              {i.ignore && (canTypes || i.ignore.one_device) && (i.ignore.shown && !i.ignore.ignored_on_device) && (
+                <button type="button" className="btn quiet" onClick={() => setIgnoring({ everywhere: !i.ignore.one_device, close: false })}
+                  title="Stop alerts of this type, everywhere or on this device"><Icon name="eye" size={14} />Always ignore</button>
+              )}
               {isOpen
-                ? <button type="button" className="btn danger" onClick={() => setClosing(true)}><Icon name="check" size={14} />Close incident</button>
+                ? <button type="button" className="btn danger" onClick={() => setClosing(true)}><Icon name="check" size={14} />Close alert</button>
                 : <button type="button" className="btn" onClick={() => change('reopen')}><Icon name="refresh" size={14} />Reopen</button>}
             </>
           )}
           {msg && <div className="notice error" style={{ flexBasis: '100%' }}>{msg}</div>}
         </div>
       )}
+      {ignoring && (
+        <Confirm title="Always ignore this type?" yes={ignoring.everywhere ? 'Turn the type off' : 'Ignore on this device'}
+          text={`New "${i.type_name}" events will not make alerts${ignoring.everywhere ? ' on any device' : ` on ${i.device_names[0]}`}. The events are still collected, and the change is in the change log.`}
+          onYes={ignore} onNo={() => setIgnoring(null)}>
+          <div className="col" style={{ gap: 6 }}>
+            {i.ignore.one_device && (
+              <label className="radio-row"><input type="radio" name="ign" checked={!ignoring.everywhere} onChange={() => setIgnoring({ ...ignoring, everywhere: false })} />
+                <span>Only on {i.device_names[0]}</span></label>
+            )}
+            <label className={`radio-row${canTypes ? '' : ' off'}`} title={canTypes ? undefined : 'Needs the "Change event types" ability'}>
+              <input type="radio" name="ign" disabled={!canTypes} checked={ignoring.everywhere} onChange={() => setIgnoring({ ...ignoring, everywhere: true })} />
+              <span>Everywhere (turns "Show in Alerts" off for the type)</span></label>
+            {(ignoring.everywhere ? i.ignore.open_everywhere : i.ignore.open_on_device) > 0 && canClose && (
+              <label className="radio-row" style={{ marginTop: 4 }}><input type="checkbox" checked={ignoring.close} onChange={(e) => setIgnoring({ ...ignoring, close: e.target.checked })} />
+                <span>Also close the {plural(ignoring.everywhere ? i.ignore.open_everywhere : i.ignore.open_on_device, 'open alert')} of this type{ignoring.everywhere ? '' : ' on this device'}</span></label>
+            )}
+          </div>
+        </Confirm>
+      )}
     </Popup>
   );
 }
 
-export default function Incidents() {
+// The type dashboard (12/13): which event types the alerts are, by share of alerts, with their events.
+// The 7 biggest show; the rest fold into "Other". A click filters the list by that type.
+const TOP_TYPES = 7;
+function TypeBoard({ types, picked, onPick }) {
+  const [more, setMore] = useState(false);
+  if (!types?.length) return null;
+  const total = types.reduce((n, t) => n + t.alerts, 0);
+  const pickedIndex = types.findIndex((t) => t.key === picked);
+  const showAll = more || pickedIndex >= TOP_TYPES;
+  const shown = showAll ? types : types.slice(0, TOP_TYPES);
+  const rest = types.slice(TOP_TYPES);
+  const row = (key, name, alerts, events, threat, onClick, on) => (
+    <button key={key} type="button" className={`type-row${on ? ' on' : ''}`} onClick={onClick} aria-pressed={on} style={{ '--c': threat ? 'var(--crit)' : 'var(--accent)' }}>
+      <span className="type-name ell" title={name}>{threat && <Icon name="shield" size={13} color="var(--crit)" />}{name}</span>
+      <span className="type-track"><span style={{ width: `${Math.max(2, (alerts / total) * 100)}%` }} /></span>
+      <span className="type-pct">{Math.round((alerts / total) * 100)}%</span>
+      <span className="type-n">{plural(alerts, 'alert')} · {plural(events, 'event')}</span>
+    </button>
+  );
+  return (
+    <section className="card" aria-label="Alerts by event type">
+      <div className="card-h"><h2><Icon name="events" size={15} color="var(--accent)" />By event type<span className="faint">{plural(types.length, 'type')}</span></h2>
+        {picked && <button type="button" className="link" onClick={() => onPick(null)}>Show all types</button>}</div>
+      <div className="type-board">
+        {shown.map((t) => row(t.key, t.threat ? `Threat: ${t.name}` : t.name, t.alerts, t.events, t.threat,
+          () => onPick(picked === t.key ? null : t.key), picked === t.key))}
+        {!showAll && rest.length > 0 && row('other', `Other (${plural(rest.length, 'type')})`, rest.reduce((n, t) => n + t.alerts, 0),
+          rest.reduce((n, t) => n + t.events, 0), false, () => setMore(true), false)}
+        {showAll && rest.length > 0 && pickedIndex < TOP_TYPES && <button type="button" className="link small" style={{ justifySelf: 'start', marginTop: 4 }} onClick={() => setMore(false)}>Show fewer</button>}
+      </div>
+    </section>
+  );
+}
+
+export default function Alerts() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') || 'all';
   const status = params.get('status') || 'open';
   const id = params.get('id');
   const [q, setQ] = useState(params.get('q') || '');
@@ -164,7 +232,7 @@ export default function Incidents() {
   const page = Number(params.get('page')) || 1;
   const type = params.get('type') || '';
   const device = params.get('device') || '';
-  const path = `/incidents?tab=${tab}&status=${status}&q=${encodeURIComponent(params.get('q') || '')}${resolved ? '&resolved=1' : ''}`
+  const path = `/alerts?status=${status}&q=${encodeURIComponent(params.get('q') || '')}${resolved ? '&resolved=1' : ''}`
     + `&page=${page}&type=${encodeURIComponent(type)}&device=${encodeURIComponent(device)}`;
   const { data, error, reload } = useData(path, 60);
   useEffect(() => { if (data) refreshCounts(); }, [data]); // the menu number follows what this page just loaded
@@ -178,24 +246,18 @@ export default function Incidents() {
   };
 
   const counts = data?.counts;
-  const all = counts ? counts.rules + counts.kaspersky + counts.agent : null;
+  const typeName = data?.types.find((t) => t.key === type)?.name || type.split('|').slice(1).join('|') || type;
   return (
     <>
-      <PageHead title="Incidents" />
+      <PageHead title="Alerts" />
       <div className="toolbar">
         <div className="row wrap" style={{ gap: 8 }}>
           <div className="seg" role="group" aria-label="Status">
             {STATUSES.map(([k, label]) => <button key={k} type="button" className={status === k ? 'on' : ''} onClick={() => set({ status: k, id: null, resolved: k === 'closed' ? null : params.get('resolved') })}>{label}</button>)}
           </div>
-          <button type="button" className={`chip${tab === 'all' ? ' on' : ''}`} onClick={() => set({ tab: null, id: null })}>All sources{all != null && <span className="n">{all}</span>}</button>
-          {['kaspersky', 'rules', 'agent'].filter((k) => k === 'kaspersky' || counts?.[k] > 0 || tab === k).map((k) => (
-            <button key={k} type="button" className={`chip${tab === k ? ' on' : ''}`} aria-pressed={tab === k} onClick={() => set({ tab: tab === k ? null : k, id: null })}>
-              <Icon name={TAB_INFO[k].icon} size={13} color={TAB_INFO[k].color} />{TAB_INFO[k].plural}{counts && <span className="n">{counts[k]}</span>}
-            </button>
-          ))}
           {status !== 'closed' && (counts?.resolved > 0 || resolved) && (
             <button type="button" className={`chip resolved-chip${resolved ? ' on' : ''}`} aria-pressed={resolved} onClick={() => set({ resolved: resolved ? null : '1', id: null })}
-              title="Open incidents the agent thinks are resolved">
+              title="Open alerts the agent thinks are resolved">
               <Icon name="check" size={13} color="var(--ok)" />Looks resolved{counts && <span className="n">{counts.resolved}</span>}
             </button>
           )}
@@ -204,8 +266,8 @@ export default function Incidents() {
           <label htmlFor="ftype" className="sr-only">Event type</label>
           <select id="ftype" className="input sm filter-select" value={type} onChange={(e) => set({ type: e.target.value, id: null })}>
             <option value="">All event types</option>
-            {type && !data?.types.some((t) => t.name === type) && <option value={type}>{type}</option>}
-            {data?.types.map((t) => <option key={t.name} value={t.name}>{t.name} ({t.count})</option>)}
+            {type && !data?.types.some((t) => t.key === type) && <option value={type}>{typeName}</option>}
+            {data?.types.map((t) => <option key={t.key} value={t.key}>{t.name} ({t.alerts})</option>)}
           </select>
           <label htmlFor="fdev" className="sr-only">Device</label>
           <select id="fdev" className="input sm filter-select" value={device} onChange={(e) => set({ device: e.target.value, id: null })}>
@@ -215,19 +277,21 @@ export default function Incidents() {
           </select>
         <form className="search" style={{ width: 260 }} onSubmit={(e) => { e.preventDefault(); set({ q: q.trim(), id: null }); }}>
           <Icon name="search" size={14} />
-          <label htmlFor="q" className="sr-only">Search incidents</label>
+          <label htmlFor="q" className="sr-only">Search alerts</label>
           <input id="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, device or key" />
           {params.get('q') && <button type="button" className="link" onClick={() => { setQ(''); set({ q: null, id: null }); }}>Clear</button>}
         </form>
         </div>
       </div>
 
-      <section className="card" aria-label="Incident list">
+      {data && <TypeBoard types={data.types} picked={type} onPick={(k) => set({ type: k, id: null })} />}
+
+      <section className="card" aria-label="Alert list">
         {error && <div className="card-b"><div className="notice error">{error}</div></div>}
-        {!data && !error && <Loader text="Loading incidents" />}
+        {!data && !error && <Loader text="Loading alerts" />}
         {data && (
-          <IncidentTable items={data.items} byDay selected={id} onPick={(r) => set({ id: String(r.id) })}
-            empty={resolved ? 'No open incidents look resolved.' : status === 'open' ? 'No open incidents here.' : 'Nothing found.'} />
+          <AlertTable items={data.items} byDay selected={id} onPick={(r) => set({ id: String(r.id) })}
+            empty={resolved ? 'No open alerts look resolved.' : status === 'open' ? 'No open alerts here.' : 'Nothing found.'} />
         )}
         {data && <Pager page={data.page} size={data.size} total={data.total} count={data.items.length} onPage={(n) => { set({ page: String(n) }); window.scrollTo({ top: 0 }); }} />}
       </section>

@@ -43,53 +43,13 @@ def test_nothing_without_mail_or_when_off(conn):
     assert N.notify_step(conn, INSTANCE, WEB, now) == {}  # both kinds are off by default
 
 
-def test_one_email_for_the_matching_incidents_then_quiet(conn, data):
-    now = datetime.now(timezone.utc)
-    box = Outbox()
-    r = N.incident_step(conn, INSTANCE, WEB, on(), now, box)
-    # Kaspersky Critical (4) or agent 3+: the EICAR incident, not the agent's KSN one (2/2). The older rule incident
-    # isn't emailed: soc-lens rules make notifications since 12/03 and left the default sources.
-    assert r["incidents"] == [data["threat"]] and r["sent"] == 1
-    email = box.sent[0]
-    assert email["to"] == ADMIN and email["subject"].startswith(f"[soc-lens] INC-{data['threat']} ")
-    assert "The test file was found and deleted." in email["html"] and "Recommended: soc-lens: Full scan" in email["html"]
-    assert f"http://soc.test/incidents?status=all&amp;id={data['threat']}" in email["html"]
-    assert N.incident_step(conn, INSTANCE, WEB, on(), now, box) == {"waiting": True}  # 10 minutes between emails
-    assert N.incident_step(conn, INSTANCE, WEB, on(min_minutes_between=0), now, box) == {"sent": 0}  # each once
-    assert len(box.sent) == 1
-
-
-def test_thresholds_and_sources(conn, data):
-    now = datetime.now(timezone.utc)
-    assert {i["id"] for i in N.due_incidents(conn, INSTANCE, on(min_kaspersky_severity=2, min_agent_severity=0), now)} \
-        == {data["threat"]}
-    assert data["rule"] in {i["id"] for i in N.due_incidents(  # a setting saved before 12/03 can still include rules
-        conn, INSTANCE, on(sources=["rules"], min_kaspersky_severity=2, min_agent_severity=0), now)}
-    assert N.due_incidents(conn, INSTANCE, on(sources=["agent"]), now) == []
-    assert N.due_incidents(conn, INSTANCE, on(min_kaspersky_severity=0, min_agent_severity=4), now) == []
-    late = N.NotifySettings(incidents_on=True, incidents_since=datetime.now(timezone.utc) + timedelta(minutes=1))
-    assert N.due_incidents(conn, INSTANCE, late, now + timedelta(minutes=2)) == []  # older than turning it on
-
-
-def test_waits_for_the_agent_review(conn):
-    now = datetime.now(timezone.utc)
-    new = conn.execute(
-        "INSERT INTO incidents (source, source_instance, rule_id, group_key, entry_point, title, vendor_severity, "
-        "device_ids, device_names, first_seen, last_seen) VALUES ('kaspersky', %s, 'threat', 'x', 'C', 'New threat', 4, "
-        "%s, %s, now(), now()) RETURNING id", (INSTANCE, [PC], ["LAB-PC01"])).fetchone()[0]
-    assert new not in {i["id"] for i in N.due_incidents(conn, INSTANCE, on(), now)}
-    assert new in {i["id"] for i in N.due_incidents(conn, INSTANCE, on(), now + timedelta(minutes=16))}
-
-
-def test_failed_sends_are_retried_three_times(conn):
-    now = datetime.now(timezone.utc)
-    s = on(min_minutes_between=0)
-    for _ in range(3):
-        r = N.incident_step(conn, INSTANCE, WEB, s, now, Outbox(fail=True))
-        assert r["sent"] == 0 and "server down" in r["errors"][0]
-    assert N.incident_step(conn, INSTANCE, WEB, s, now, Outbox()) == {"sent": 0}
-    statuses = [x["status"] for x in N.recent(conn)]
-    assert statuses == ["failed"] * 3
+def test_incident_emails_are_paused_until_batch_6(conn):
+    """12/13: alerts are not emailed; incident emails come back with real incidents. The settings stay."""
+    box, now = Outbox(), datetime.now(timezone.utc)
+    N.save_notify_settings(conn, {**on(min_minutes_between=0).model_dump(mode="json"), "incidents_on": True}, ADMIN,
+                           now - timedelta(hours=1))
+    assert N.load_notify_settings(conn).incidents_on
+    assert N.notify_step(conn, INSTANCE, WEB, now, box) == {} and box.sent == []
 
 
 def test_people_choose_and_need_the_ability(site, db_url):
@@ -106,14 +66,6 @@ def test_people_choose_and_need_the_ability(site, db_url):
     assert analyst.get("/api/me").json()["user"]["email_incidents"] is True  # their switch, but no ability
 
 
-def test_no_recipients_is_recorded_once(conn):
-    conn.execute("UPDATE users SET email_incidents = false")
-    now = datetime.now(timezone.utc)
-    r = N.incident_step(conn, INSTANCE, WEB, on(min_minutes_between=0), now, Outbox())
-    assert r["sent"] == 0 and len(r["no_recipients"]) == 1
-    assert N.incident_step(conn, INSTANCE, WEB, on(min_minutes_between=0), now, Outbox()) == {"sent": 0}
-
-
 def test_weekly_report_once_per_period(conn):
     s = N.NotifySettings(weekly_on=True, weekly_day=6, weekly_hour=8)
     sunday_9 = datetime(2026, 12, 6, 9, 0, tzinfo=RIYADH)  # a Sunday
@@ -123,7 +75,8 @@ def test_weekly_report_once_per_period(conn):
     box = Outbox()
     r = N.weekly_step(conn, INSTANCE, WEB, s, now, box)
     assert r["sent"] == 1 and box.sent[0]["subject"].startswith("[soc-lens] Weekly report")
-    assert "Top incidents" in box.sent[0]["html"] and "Average health" in box.sent[0]["text"]
+    assert "Top alerts" in box.sent[0]["html"] and "Average health" in box.sent[0]["text"]
+    assert "Alerts opened: 0. Closed: 0. Open now: 2." in box.sent[0]["text"]  # the seed alerts are older
     assert N.weekly_step(conn, INSTANCE, WEB, s, now + timedelta(hours=2), box) == {"done": r["period"]}
     assert N.weekly_step(conn, INSTANCE, WEB, s, now + timedelta(days=3), box).get("missed")
 
@@ -137,13 +90,17 @@ def test_settings_page_and_test_email(site):
     assert r.json()["notifications"]["recipients"]["incident"][0]["email"] == ADMIN
     t = admin.post("/api/emails/test", json={"kind": "weekly"})
     assert t.status_code == 400 and "Mail is not set up" in t.json()["detail"]
+    t = admin.post("/api/emails/test", json={"kind": "incident"})
+    assert t.status_code == 400
     analyst = analyst_for(app, admin)
     assert analyst.get("/api/emails").status_code == 403
     assert admin.get("/api/emails").json() == {"items": []}
 
 
 def test_email_text_is_escaped(conn):
-    rows = [{"id": 1, "entry_point": "C", "title": "<script>x</script>", "vendor_severity": 4, "agent_severity": None,
-             "device_names": ["<b>PC</b>"], "last_seen": datetime.now(timezone.utc), "details": {}}]
-    subject, text, body = N.incident_email(rows, {}, "http://soc.test", RIYADH, "<i>Eve</i>")
-    assert "<script>" not in body and "&lt;script&gt;" in body and "&lt;i&gt;Eve" in body
+    now = datetime.now(timezone.utc)
+    d = N.weekly_data(conn, INSTANCE, now - timedelta(days=7), now, now)
+    d["top"] = [{"id": 1, "title": "<script>x</script>", "vendor_severity": 4, "agent_severity": None,
+                 "device_names": ["<b>PC</b>"], "status": "open"}]
+    subject, text, body = N.weekly_email(d, "http://soc.test", RIYADH, "<i>Eve</i>")
+    assert "<script>" not in body and "&lt;script&gt;" in body and "&lt;i&gt;Eve" in body and "ALR-1" in body

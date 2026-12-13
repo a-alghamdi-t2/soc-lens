@@ -255,3 +255,25 @@ Reading the templates from KSC, starting and following an approved action is the
 | `soc_web/users.py` | Page "notifications"; new people get it |
 | `web/src/pages/Notifications.jsx` (new) | The page |
 | `web/src/api.js`, `Shell.jsx` | Menu entry; `refreshCounts` after a change |
+
+---
+
+## Batch 5: alerts and event types (12/13)
+
+| File | What it does |
+|---|---|
+| `migrations/0005.alerts-and-event-types.sql` (+ rollback) | Renames incidents to alerts, deletes the old incidents, notifications, reviews and suggestions, adds `event_types` and `event_type_ignores`, moves the grouping bookmark to the newest event, renames pages and abilities |
+| `soc_core/alerts.py` (was `incidents.py`) | `group_new_events`: counts event types, then puts each shown event in the open alert of its device + type (or opens one), respects per-device ignores, sets "looks resolved" aside when events join. `backfill_event_types`, `rejudge`, `reset_grouping` |
+| `source_kaspersky/rules.py` | `event_type` (code + name), `defaults` (the agreed starting switches), `match` (threat or event), `judge` (titles; task name first for task states) |
+| `source_kaspersky/agent_loop.py` | The queue: alerts whose type has Send on; re-review at most hourly |
+| `source_kaspersky/agent_context.py` | Detections and update failures counted from the events |
+| `source_kaspersky/chat.py` | Alert tools show the event type |
+| `soc_web/event_types.py` (new) | Settings → Event types list and switches, Seen, Always ignore, unignore |
+| `soc_web/views.py`, `data_routes.py`, `manage_routes.py` | Alert list by type, device, status, looks resolved; the type dashboard; `/alerts/{id}/ignore`; `/settings/event-types`; Notifications removed; menu count of new types |
+| `soc_web/notify.py` | Incident emails paused; weekly report on alerts |
+| `soc_web/users.py` | Pages without notifications; ability `settings_event_types` |
+| `web/src/pages/Alerts.jsx` | Type dashboard, filters, Always ignore pop-up |
+| `web/src/pages/EventTypes.jsx` (new) | Settings → Event types |
+| `web/src/pages/Dashboard.jsx`, `Settings.jsx`, `SettingsForms.jsx`, `ChangeLog.jsx`, `Account.jsx`, `components/*` | Severity bar, new types in "Needs you", paused emails, change log kinds, type tags |
+| `tests/kaspersky/test_grouping.py`, `tests/web/test_pages.py`, `test_notify.py`, `test_migration_alerts.py` (new) | The new behaviour and the migration |
+

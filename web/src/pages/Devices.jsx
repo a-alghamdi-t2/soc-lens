@@ -4,7 +4,7 @@ import { ago, plural, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Empty, HealthBar, HealthRing, KSC_STATUS, KscStatus, PageHead, Ring } from '../components/Bits.jsx';
 import Pager from '../components/Pager.jsx';
-import { EventTimeline, IncidentTable } from '../components/Lists.jsx';
+import { EventTimeline, AlertTable } from '../components/Lists.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import Memory from '../components/Memory.jsx';
@@ -15,14 +15,14 @@ function DeviceDetail({ id }) {
   const navigate = useNavigate();
   const { data: d, error, reload } = useData(`/devices/${encodeURIComponent(id)}`, 60);
   const [params] = useSearchParams();
-  const [tab, setTab] = useState(params.get('tab') === 'memory' ? 'memory' : 'incidents');
+  const [tab, setTab] = useState(params.get('tab') === 'memory' ? 'memory' : 'alerts');
   const back = <Link to="/devices" className="back"><Icon name="back" size={14} />Devices</Link>;
   if (error) return <><PageHead title="Device" back={back} /><div className="notice error">{error}</div></>;
   if (!d) return <Loader text="Loading the device" page />;
   const can = (p) => user.pages.includes(p);
-  const open = d.incidents.filter((i) => i.status === 'open').length;
+  const open = d.alerts.filter((i) => i.status === 'open').length;
   const tabs = [
-    ['incidents', 'Incidents', open ? `${open} open` : d.incidents.length],
+    ['alerts', 'Alerts', open ? `${open} open` : d.alerts.length],
     ['events', 'Latest events', d.events.length],
     ['memory', 'What soc-lens remembers', d.proposals.length ? `${d.facts.length}, ${d.proposals.length} waiting` : d.facts.length],
   ];
@@ -77,8 +77,8 @@ function DeviceDetail({ id }) {
             </button>
           ))}
         </div>
-        {tab === 'incidents' && (
-          <IncidentTable items={d.incidents} compact showDevice={false} href={can('incidents') ? (i) => `/incidents?status=all&id=${i.id}` : null} empty="No incidents for this device." />
+        {tab === 'alerts' && (
+          <AlertTable items={d.alerts} compact showDevice={false} href={can('alerts') ? (i) => `/alerts?status=all&id=${i.id}` : null} empty="No alerts for this device." />
         )}
         {tab === 'events' && <div className="card-b"><EventTimeline events={d.events} empty="No events stored for this device." /></div>}
         {tab === 'memory' && (
@@ -209,7 +209,7 @@ export default function Devices() {
         {items.length > 0 && (
           <table className="table">
             <colgroup><col /><col style={{ width: 110 }} /><col style={{ width: 170 }} /><col style={{ width: '28%' }} /><col style={{ width: 110 }} /><col style={{ width: 140 }} /></colgroup>
-            <thead><tr><th>Device</th><th>KSC</th><th>Health</th><th>Failing checks</th><th className="c">Open incidents</th><th className="right">Last KSC contact</th></tr></thead>
+            <thead><tr><th>Device</th><th>KSC</th><th>Health</th><th>Failing checks</th><th className="c">Open alerts</th><th className="right">Last KSC contact</th></tr></thead>
             <tbody>
               {shown.map((d) => (
                 <tr key={d.device_id} className="click" tabIndex={0} onClick={() => open(d)} onKeyDown={(e) => { if (e.key === 'Enter') open(d); }}>
@@ -227,7 +227,7 @@ export default function Devices() {
                       {d.failed.length > 2 && <span className="fail more">+{d.failed.length - 2}</span>}
                     </div>
                   ) : <span className="small" style={{ color: 'var(--ok)' }}>All pass</span>}</td>
-                  <td className="c num-tab">{d.open_incidents ? <span style={{ color: 'var(--text)' }}>{d.open_incidents}</span> : <span className="faint">0</span>}</td>
+                  <td className="c num-tab">{d.open_alerts ? <span style={{ color: 'var(--text)' }}>{d.open_alerts}</span> : <span className="faint">0</span>}</td>
                   <td className="when">{ago(d.last_agent_contact)}</td>
                 </tr>
               ))}

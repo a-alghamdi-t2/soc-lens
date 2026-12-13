@@ -1,9 +1,9 @@
 """Run the investigation agent once, by hand, with Groq, and print its answer (step 4d).
 
 Run from the soc-lens folder (GROQ_API_KEY must be in .env):
-  python scripts\\agent_run.py --incident 17
+  python scripts\\agent_run.py --alert 17
 
-The incident review (one verdict, saved as the incident's agent severity). It saves the run, every
+The alert review (one verdict, saved as the alert's agent severity). It saves the run, every
 tool call and (if every check passes) the answer and memory changes, exactly as the real runs do.
 """
 
@@ -16,7 +16,7 @@ from soc_core.db import connect
 from soc_core.llm import GroqModel
 from soc_core.settings import get_settings
 from source_kaspersky.agent import run_agent
-from source_kaspersky.agent_context import context_for_incident
+from source_kaspersky.agent_context import context_for_alert
 from source_kaspersky.schema import utc_now
 from source_kaspersky.settings import get_kaspersky_settings
 
@@ -24,7 +24,7 @@ from source_kaspersky.settings import get_kaspersky_settings
 def main():
     utf8_output()
     parser = argparse.ArgumentParser(description="Run the investigation agent once")
-    parser.add_argument("--incident", type=int, required=True, help="incident id")
+    parser.add_argument("--alert", type=int, required=True, help="alert id")
     args = parser.parse_args()
     core = get_settings()
     if core.groq_api_key is None:
@@ -36,7 +36,7 @@ def main():
     with connect(core.database_url_pooled.get_secret_value()) as conn:
         settings = load_agent_settings(conn)
         try:
-            ctx = context_for_incident(conn, instance, args.incident, settings, now)
+            ctx = context_for_alert(conn, instance, args.alert, settings, now)
         except ValueError as e:
             sys.exit(str(e))
         if not ctx.events:

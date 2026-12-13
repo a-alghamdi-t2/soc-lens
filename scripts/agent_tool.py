@@ -3,7 +3,7 @@
   python scripts\\agent_tool.py --list
   python scripts\\agent_tool.py get_events device=LAB-PC01 start=2026-11-25 end=2026-11-26
   python scripts\\agent_tool.py get_device device=KSC-SRV
-  python scripts\\agent_tool.py get_incidents device=LAB-PC01 status=open
+  python scripts\\agent_tool.py get_alerts device=LAB-PC01 status=open
   python scripts\\agent_tool.py find_related value=EICAR-Test-File
   python scripts\\agent_tool.py get_fleet_stats event_type=GNRL_EV_VIRUS_FOUND
   python scripts\\agent_tool.py get_event_raw event_id=546

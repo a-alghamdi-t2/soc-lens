@@ -8,14 +8,14 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from soc_core.agent_settings import AgentSettings
-from soc_core.incidents import group_new_events
+from soc_core.alerts import group_new_events
 from soc_core.llm import ChatResponse, ScriptedModel
 from source_kaspersky.actions import (
     ActionError, actions_step, agent_templates, approve, cleanup_action, follow_action, load_action_settings,
     load_prefix, reject, request_action, save_prefix, set_template, start_action, sync_templates, templates,
 )
 from source_kaspersky.agent import run_agent
-from source_kaspersky.agent_context import context_for_incident
+from source_kaspersky.agent_context import context_for_alert
 from source_kaspersky.collector import collect_once
 from source_kaspersky.fake import FakeKsc
 from source_kaspersky.rules import KasperskyRules
@@ -245,16 +245,16 @@ def test_actions_step_starts_follows_and_cleans_up(lab):
 
 @needs_db
 def test_agent_suggestions_become_pending_requests(lab):
-    incident = lab.execute("SELECT id FROM incidents WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
-    ctx = context_for_incident(lab, "lab", incident, AgentSettings(), LAB_NOW)
+    alert = lab.execute("SELECT id FROM alerts WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
+    ctx = context_for_alert(lab, "lab", alert, AgentSettings(), LAB_NOW)
     first = min(ctx.event_ids)
     verdict = {"severity": 3, "summary": "Threat removed; scan to be sure.", "recommended_action": "soc-lens: full scan ",
                "timeline": [{"time": "2026-11-26 14:06:19", "what": "Detected", "event_ids": [first]}]}
     r = run_agent(lab, ScriptedModel([ChatResponse(json.dumps(verdict))]), "lab", ctx, AgentSettings(), LAB_NOW)
     assert r.status == "ok"
-    a = lab.execute("SELECT template_task_id, template_name, status, requested_by, agent_run_id, incident_id, device_ids, "
+    a = lab.execute("SELECT template_task_id, template_name, status, requested_by, agent_run_id, alert_id, device_ids, "
                     "reason FROM actions").fetchone()
-    assert a[:7] == (SCAN, "soc-lens: Full scan", "pending", "agent", r.run_id, incident, [LAB_PC01])
+    assert a[:7] == (SCAN, "soc-lens: Full scan", "pending", "agent", r.run_id, alert, [LAB_PC01])
     assert a[7] == "Suggested by the agent: Threat removed; scan to be sure."
     assert lab.execute("SELECT recommended_action FROM verdicts WHERE run_id = %s", (r.run_id,)).fetchone()[0] \
         == "soc-lens: Full scan"  # saved with KSC's spelling
@@ -264,18 +264,18 @@ def test_agent_suggestions_become_pending_requests(lab):
 
 @needs_db
 def test_the_agent_sees_only_ticked_templates(lab):
-    from source_kaspersky.agent import incident_prompt
+    from source_kaspersky.agent import alert_prompt
 
     set_template(lab, "lab", UPDATE, False, "")
     set_template(lab, "lab", SCAN, True, "Malware was found or is suspected on the device")
     shown = agent_templates(lab, "lab")
     assert [t["name"] for t in shown] == ["soc-lens: Full scan"]
-    text = incident_prompt(AgentSettings(), shown)
+    text = alert_prompt(AgentSettings(), shown)
     assert "Available actions:\n- soc-lens: Full scan: Malware was found or is suspected on the device" in text
-    assert "Update databases" not in text and "No actions are available." in incident_prompt(AgentSettings())
+    assert "Update databases" not in text and "No actions are available." in alert_prompt(AgentSettings())
 
-    incident = lab.execute("SELECT id FROM incidents WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
-    ctx = context_for_incident(lab, "lab", incident, AgentSettings(), LAB_NOW)
+    alert = lab.execute("SELECT id FROM alerts WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
+    ctx = context_for_alert(lab, "lab", alert, AgentSettings(), LAB_NOW)
     first = min(ctx.event_ids)
     bad = {"severity": 2, "summary": "s", "recommended_action": "soc-lens: Update databases",
            "timeline": [{"time": "2026-11-26 14:06:19", "what": "Detected", "event_ids": [first]}]}

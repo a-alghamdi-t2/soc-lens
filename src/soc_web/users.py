@@ -14,13 +14,14 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from psycopg.types.json import Jsonb
 
-PAGES = ["dashboard", "incidents", "notifications", "devices", "actions", "changelog", "database"]
+PAGES = ["dashboard", "alerts", "devices", "actions", "changelog", "database"]
 # Settings: view_settings opens the Settings pages read-only; each settings_* lets you change one section.
-SETTINGS_ABILITIES = {"collection": "settings_collection", "health": "settings_health", "agent": "settings_agent",
+SETTINGS_ABILITIES = {"collection": "settings_collection", "event_types": "settings_event_types",
+                      "health": "settings_health", "agent": "settings_agent",
                       "actions": "settings_actions", "notifications": "settings_notifications"}
 ABILITIES = ["view_settings", *SETTINGS_ABILITIES.values(), "device_memory",
-             "request_actions", "approve_actions", "close_incidents", "incident_emails"]
-NEW_USER_PAGES = ["dashboard", "incidents", "notifications"]
+             "request_actions", "approve_actions", "close_alerts", "incident_emails"]
+NEW_USER_PAGES = ["dashboard", "alerts"]
 
 MIN_PASSWORD = 12
 MAX_FAILED_LOGINS = 5
@@ -255,10 +256,10 @@ def update_user(conn: psycopg.Connection, admin: User, user_id: int, *, is_admin
     return get_user(conn, user.id)
 
 
-def set_email_choices(conn: psycopg.Connection, user: User, incidents: bool | None, weekly: bool | None) -> User:
-    """A person's own choice to get (or not) incident emails and the weekly report."""
+def set_email_choices(conn: psycopg.Connection, user: User, alerts: bool | None, weekly: bool | None) -> User:
+    """A person's own choice to get (or not) alert emails and the weekly report."""
     old = {"email_incidents": user.email_incidents, "email_weekly": user.email_weekly}
-    new = {"email_incidents": user.email_incidents if incidents is None else incidents,
+    new = {"email_incidents": user.email_incidents if alerts is None else alerts,
            "email_weekly": user.email_weekly if weekly is None else weekly}
     if new != old:
         conn.execute("UPDATE users SET email_incidents = %s, email_weekly = %s WHERE id = %s",

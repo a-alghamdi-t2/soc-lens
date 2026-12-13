@@ -1,8 +1,8 @@
-import { AGENT_COLOR, KASPERSKY_COLOR, KASPERSKY_SEV, TAB_INFO } from '../api.js';
+import { AGENT_COLOR, KASPERSKY_COLOR, KASPERSKY_SEV } from '../api.js';
 import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 
-// Small shared pieces: severities, the source of an incident, a device name, empty states and page headers.
+// Small shared pieces: severities, the source of an alert, a device name, empty states and page headers.
 
 // Every "how bad" is the same soft chip (12/05), coloured through --c.
 // Kaspersky's severity: a glowing dot and the word.
@@ -21,10 +21,15 @@ export function ASev({ value, short = false }) {
   );
 }
 
-export function Source({ tab, size = 13 }) {
-  const t = TAB_INFO[tab];
-  if (!t) return null;
-  return <span className="src"><Icon name={t.icon} size={size} color={t.color} />{t.label}</span>;
+// An alert's event type (12/13): a threat, or the KSC event type it groups.
+export function TypeTag({ rule, name, size = 13 }) {
+  const threat = rule === 'threat';
+  return (
+    <span className="src" title={threat ? `Threat (${name})` : name}>
+      <Icon name={threat ? 'shield' : 'events'} size={size} color={threat ? 'var(--crit)' : 'var(--faint)'} />
+      <span className="ell">{threat ? 'Threat' : name || 'Event'}</span>
+    </span>
+  );
 }
 
 export function Device({ name, size = 14 }) {
@@ -99,29 +104,29 @@ export function HealthRing({ score, critical, size = 132 }) {
 }
 
 // Answers from Ask soc-lens: paragraphs, bullet lists, **bold**, *italic*, `code` and simple tables. No HTML is trusted.
-// INC-12 becomes a link when `incidentHref` is given (only for people who can open the Incidents page).
+// ALR-12 becomes a link when `alertHref` is given (only for people who can open the Alerts page).
 // A <br> the model writes becomes a real line break (12/06); any other HTML stays plain text.
-function inline(text, key, incidentHref, onLink) {
+function inline(text, key, alertHref, onLink) {
   const pieces = text.split(/<br\s*\/?>/i);
-  if (pieces.length > 1) return pieces.flatMap((t, n) => (n ? [<br key={`${key}-br${n}`} />] : []).concat(inlineParts(t, `${key}-${n}`, incidentHref, onLink)));
-  return inlineParts(text, key, incidentHref, onLink);
+  if (pieces.length > 1) return pieces.flatMap((t, n) => (n ? [<br key={`${key}-br${n}`} />] : []).concat(inlineParts(t, `${key}-${n}`, alertHref, onLink)));
+  return inlineParts(text, key, alertHref, onLink);
 }
 
-function inlineParts(text, key, incidentHref, onLink) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\bINC-\d+\b|(?<![\w*])\*[^*\s][^*]*\*(?![\w*]))/g);
+function inlineParts(text, key, alertHref, onLink) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\bALR-\d+\b|(?<![\w*])\*[^*\s][^*]*\*(?![\w*]))/g);
   return parts.map((p, i) => {
     const k = `${key}-${i}`;
     if (p.startsWith('**') && p.endsWith('**') && p.length > 4) return <b key={k}>{p.slice(2, -2)}</b>;
     if (p.startsWith('`') && p.endsWith('`') && p.length > 2) return <code key={k}>{p.slice(1, -1)}</code>;
-    if (/^INC-\d+$/.test(p)) {
-      return incidentHref ? <Link key={k} className="link accent" style={{ fontSize: 'inherit' }} to={incidentHref(p.slice(4))} onClick={onLink}>{p}</Link> : p;
+    if (/^ALR-\d+$/.test(p)) {
+      return alertHref ? <Link key={k} className="link accent" style={{ fontSize: 'inherit' }} to={alertHref(p.slice(4))} onClick={onLink}>{p}</Link> : p;
     }
     if (p.length > 2 && p.startsWith('*') && p.endsWith('*')) return <i key={k}>{p.slice(1, -1)}</i>;
     return p;
   });
 }
 
-export function Answer({ text, incidentHref, onLink }) {
+export function Answer({ text, alertHref, onLink }) {
   // Tidy what the model may add anyway (12/06): source marks like 【search_events】 are dropped.
   const clean = text.replace(/【[^】]*】/g, '');
   const lines = clean.split('\n');
@@ -136,20 +141,20 @@ export function Answer({ text, incidentHref, onLink }) {
         i++;
       }
       blocks.push(
-        <div key={`t${i}`} className="answer-table"><table><thead><tr>{rows[0].map((c, j) => <th key={j}>{inline(c, `h${j}`, incidentHref, onLink)}</th>)}</tr></thead>
-          <tbody>{rows.slice(1).map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c, `c${k}${j}`, incidentHref, onLink)}</td>)}</tr>)}</tbody></table></div>,
+        <div key={`t${i}`} className="answer-table"><table><thead><tr>{rows[0].map((c, j) => <th key={j}>{inline(c, `h${j}`, alertHref, onLink)}</th>)}</tr></thead>
+          <tbody>{rows.slice(1).map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j}>{inline(c, `c${k}${j}`, alertHref, onLink)}</td>)}</tr>)}</tbody></table></div>,
       );
       continue;
     }
     if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
       const items = [];
       while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, '')); i++; }
-      blocks.push(<ul key={`l${i}`}>{items.map((t, k) => <li key={k}>{inline(t, `li${k}`, incidentHref, onLink)}</li>)}</ul>);
+      blocks.push(<ul key={`l${i}`}>{items.map((t, k) => <li key={k}>{inline(t, `li${k}`, alertHref, onLink)}</li>)}</ul>);
       continue;
     }
     if (line.trim()) {
       const h = line.match(/^#{1,4}\s+(.*)$/);
-      blocks.push(h ? <p key={`p${i}`}><b>{h[1]}</b></p> : <p key={`p${i}`}>{inline(line, `p${i}`, incidentHref, onLink)}</p>);
+      blocks.push(h ? <p key={`p${i}`}><b>{h[1]}</b></p> : <p key={`p${i}`}>{inline(line, `p${i}`, alertHref, onLink)}</p>);
     }
     i++;
   }

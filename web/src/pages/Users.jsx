@@ -161,7 +161,7 @@ export default function Users() {
             </div>
             <button className="btn primary" style={{ height: 36 }} disabled={busy}><Icon name="send" size={14} />{busy ? 'Sending' : 'Send invite'}</button>
           </div>
-          <p className="hint">They get an email with a link to set their password. The link works once and expires after 48 hours. New people start with Overview and Incidents only.</p>
+          <p className="hint">They get an email with a link to set their password. The link works once and expires after 48 hours. New people start with Overview and Alerts only.</p>
           {error && <div className="notice error" role="alert">{error}</div>}
           <LinkBox result={linkResult} onClose={() => setLinkResult(null)} />
         </div>

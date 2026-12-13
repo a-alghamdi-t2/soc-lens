@@ -75,7 +75,7 @@ def test_invite_without_mail_gives_the_admin_the_link(app, admin, sent):
     assert short.status_code == 400 and "12 characters" in short.json()["detail"]
     r = c.post(f"/api/links/{secret}", json={"password": PASSWORD, "name": "Analyst"})
     user = r.json()["user"]
-    assert user["pages"] == ["dashboard", "incidents", "notifications"] and user["abilities"] == [] and not user["is_admin"]
+    assert user["pages"] == ["dashboard", "alerts"] and user["abilities"] == [] and not user["is_admin"]
     assert c.get("/api/me").status_code == 200  # signed in right away
     again = c.post(f"/api/links/{secret}", json={"password": PASSWORD})
     assert again.status_code == 400 and "already been used" in again.json()["detail"]
@@ -115,9 +115,9 @@ def test_admin_turns_pages_and_abilities_on_and_off(app, admin):
     join(app, invite(admin)["link"])
     users = admin.get("/api/users").json()["users"]
     analyst = next(u for u in users if u["email"] == "analyst@example.com")
-    r = admin.patch(f"/api/users/{analyst['id']}", json={"pages": ["devices", "dashboard"], "abilities": ["close_incidents"]})
+    r = admin.patch(f"/api/users/{analyst['id']}", json={"pages": ["devices", "dashboard"], "abilities": ["close_alerts"]})
     assert r.json()["user"]["pages"] == ["dashboard", "devices"]  # kept in menu order
-    assert r.json()["user"]["abilities"] == ["close_incidents"]
+    assert r.json()["user"]["abilities"] == ["close_alerts"]
     assert admin.patch(f"/api/users/{analyst['id']}", json={"pages": ["secret"]}).status_code == 400
     me = admin.get("/api/me").json()["user"]
     r = admin.patch(f"/api/users/{me['id']}", json={"is_admin": False})

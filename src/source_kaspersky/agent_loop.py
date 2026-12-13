@@ -1,10 +1,10 @@
 """The investigation agent on its own (step 4e; docs/architecture.md, "Agent 1").
 
 `agent_step` runs from the collector loop (`collect --every 60 --agent`), on the same database
-wake-up as the collector, so Neon isn't woken just for the agent. It reviews the **incident queue**:
-every open rule incident (entry B or C; not spread incidents, which span devices) that has no good
-review yet, or got more events since its last good review. The review also proposes memory changes
-for the device and says when another open incident looks resolved. (Sweeps were removed on 12/10.)
+wake-up as the collector, so Neon isn't woken just for the agent. It reviews the **alert queue**:
+every open alert whose event type has "Send to agent" on (Settings -> Event types) that has no good
+review yet, or got more events since its last good review (then at most once an hour). The review also proposes memory changes
+for the device and says when another open alert looks resolved. (Sweeps were removed on 12/10.)
 
 A failed or rejected review is tried again after `retry_minutes`, and after `max_tries` failures in a
 row it is left for a person (logged; a good manual run resets it). At most `max_runs_per_cycle` runs
@@ -13,14 +13,14 @@ per step, so Groq use stays bounded.
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 
 from soc_core.agent_settings import AgentSettings, load_agent_settings
 from soc_core.llm import ChatModel
 from source_kaspersky.agent import run_agent
-from source_kaspersky.agent_context import context_for_incident
+from source_kaspersky.agent_context import context_for_alert
 from source_kaspersky.parse import SOURCE
 
 log = logging.getLogger("soc_lens.agent")
@@ -28,13 +28,13 @@ log = logging.getLogger("soc_lens.agent")
 
 @dataclass
 class StepSummary:
-    incident_runs: int = 0
+    alert_runs: int = 0
     failed: int = 0
     pending: bool = False  # something is waiting: a retry, or reviews left over when the cap was reached
 
     @property
     def runs(self) -> int:
-        return self.incident_runs
+        return self.alert_runs
 
 
 # ---------- retries ----------
@@ -52,17 +52,35 @@ def _may_try(conn, where: str, params: tuple, settings: AgentSettings, now: date
     return True, None
 
 
-# ---------- 1. incident queue ----------
+# ---------- 1. alert queue ----------
 
-def incidents_to_review(conn, instance: str) -> list[int]:
-    """Open rule incidents with no good review, or more events than at their last good review."""
+REREVIEW_MINUTES = 60  # an alert that keeps growing is reviewed again at most once an hour (12/13)
+
+
+def alerts_to_review(conn, instance: str, now: datetime | None = None) -> list[int]:
+    """Open alerts whose event type has "Send to agent" on, with no good review yet, or with more events than at
+    their last good review that was at least an hour ago. Waiting re-reviews come out as pending in agent_step."""
     rows = conn.execute(
-        "SELECT i.id FROM incidents i WHERE i.source = %s AND i.source_instance = %s AND i.status = 'open' "
-        "AND i.entry_point IN ('B', 'C') AND i.rule_id NOT LIKE '%%\\_spread' AND i.event_count > COALESCE(("
-        "SELECT r.event_count FROM agent_runs r WHERE r.incident_id = i.id AND r.trigger = 'incident' "
-        "AND r.status = 'ok' ORDER BY r.id DESC LIMIT 1), 0) ORDER BY i.first_seen, i.id",
-        (SOURCE, instance)).fetchall()
+        "SELECT i.id FROM alerts i JOIN event_types t ON t.source = i.source AND t.source_instance = i.source_instance "
+        "AND t.type_key = i.type_key AND t.send_agent "
+        "LEFT JOIN LATERAL (SELECT r.event_count, r.started_at FROM agent_runs r WHERE r.alert_id = i.id "
+        "AND r.trigger = 'alert' AND r.status = 'ok' ORDER BY r.id DESC LIMIT 1) last ON true "
+        "WHERE i.source = %s AND i.source_instance = %s AND i.status = 'open' "
+        "AND (last.event_count IS NULL OR (i.event_count > last.event_count AND last.started_at <= %s)) "
+        "ORDER BY i.first_seen, i.id",
+        (SOURCE, instance, (now or datetime.now(timezone.utc)) - timedelta(minutes=REREVIEW_MINUTES))).fetchall()
     return [r[0] for r in rows]
+
+
+def rereview_waiting(conn, instance: str) -> bool:
+    """Is a grown alert waiting for its hour to pass? (keeps the collector checking)"""
+    return conn.execute(
+        "SELECT 1 FROM alerts i JOIN event_types t ON t.source = i.source AND t.source_instance = i.source_instance "
+        "AND t.type_key = i.type_key AND t.send_agent "
+        "JOIN LATERAL (SELECT r.event_count FROM agent_runs r WHERE r.alert_id = i.id AND r.trigger = 'alert' "
+        "AND r.status = 'ok' ORDER BY r.id DESC LIMIT 1) last ON true "
+        "WHERE i.source = %s AND i.source_instance = %s AND i.status = 'open' AND i.event_count > last.event_count "
+        "LIMIT 1", (SOURCE, instance)).fetchone() is not None
 
 
 # ---------- the step ----------
@@ -71,23 +89,25 @@ def agent_step(conn: psycopg.Connection, model: ChatModel, instance: str, now: d
     settings = load_agent_settings(conn)
     summary = StepSummary()
 
-    for incident_id in incidents_to_review(conn, instance):
+    for alert_id in alerts_to_review(conn, instance, now):
         if summary.runs >= settings.max_runs_per_cycle:
             summary.pending = True
             break
-        ok, why = _may_try(conn, "incident_id = %s AND trigger = 'incident'", (incident_id,), settings, now)
+        ok, why = _may_try(conn, "alert_id = %s AND trigger = 'alert'", (alert_id,), settings, now)
         if not ok:
             summary.pending = summary.pending or why == "waiting to retry"
-            log.info("incident #%s not reviewed: %s", incident_id, why)
+            log.info("alert #%s not reviewed: %s", alert_id, why)
             continue
-        ctx = context_for_incident(conn, instance, incident_id, settings, now)
+        ctx = context_for_alert(conn, instance, alert_id, settings, now)
         result = run_agent(conn, model, instance, ctx, settings, now)
-        summary.incident_runs += 1
-        log.info("incident #%s -> run %s %s%s", incident_id, result.run_id, result.status,
+        summary.alert_runs += 1
+        log.info("alert #%s -> run %s %s%s", alert_id, result.run_id, result.status,
                  f" ({result.error})" if result.error else "")
         if result.status != "ok":
             summary.failed += 1
             summary.pending = True
 
+    if not summary.pending and rereview_waiting(conn, instance):
+        summary.pending = True
     conn.commit()
     return summary

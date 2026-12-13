@@ -4,7 +4,7 @@ import { useAuth } from '../auth.jsx';
 import { Answer } from './Bits.jsx';
 import Icon from './Icon.jsx';
 
-const EXAMPLES = ['Which devices need attention?', 'Which incidents look resolved?', 'Summarise the open Kaspersky alerts'];
+const EXAMPLES = ['Which devices need attention?', 'Which alerts look resolved?', 'Summarise the open Kaspersky alerts'];
 
 // Ask soc-lens: a panel on the right. The conversation stays while you move between pages.
 export default function AskPanel({ open, onClose, state, setState }) {
@@ -14,7 +14,7 @@ export default function AskPanel({ open, onClose, state, setState }) {
   const body = useRef(null);
   const busy = thread.some((t) => t.pending);
   const { user } = useAuth();
-  const incidentHref = user.pages.includes('incidents') ? (id) => `/incidents?status=all&id=${id}` : null;
+  const alertHref = user.pages.includes('alerts') ? (id) => `/alerts?status=all&id=${id}` : null;
 
   useEffect(() => { if (open) setTimeout(() => input.current?.focus(), 30); }, [open]);
   useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' }); }, [thread]);
@@ -52,7 +52,7 @@ export default function AskPanel({ open, onClose, state, setState }) {
         <div className="ask-body" ref={body} aria-live="polite">
           {thread.length === 0 && (
             <div className="ask-intro">
-              <p>Ask about devices, incidents or events. The agent looks them up in soc-lens and answers with what it found.</p>
+              <p>Ask about devices, alerts or events. The agent looks them up in soc-lens and answers with what it found.</p>
               {EXAMPLES.map((e) => (
                 <button key={e} type="button" className="ask-example" onClick={() => ask(e)}>{e}<Icon name="arrow" size={14} /></button>
               ))}
@@ -66,7 +66,7 @@ export default function AskPanel({ open, onClose, state, setState }) {
               {t.a && (
                 <div className="ask-a"><Icon name="spark" size={15} />
                   <div className="col gap8 grow">
-                    <Answer text={t.a} incidentHref={incidentHref} onLink={onClose} />
+                    <Answer text={t.a} alertHref={alertHref} onLink={onClose} />
                     {t.unchecked?.length > 0 && <span className="notice warn" style={{ fontSize: 12.5 }}>Could not be checked against soc-lens data: {t.unchecked.join(', ')}.</span>}
                     {t.tools?.length > 0 && <span className="ask-tools">Looked at {[...new Set(t.tools.map((x) => x.name.replace(/_/g, ' ')))].join(', ')}</span>}
                   </div>
@@ -83,7 +83,7 @@ export default function AskPanel({ open, onClose, state, setState }) {
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }} />
             <button type="submit" className="ask-send" aria-label="Send" disabled={busy || !question.trim()}><Icon name="up" size={16} width={2.2} /></button>
           </div>
-          <span className="hint" style={{ fontSize: 12 }}>Answers come from soc-lens data and can be wrong. Check the incident or device before acting.</span>
+          <span className="hint" style={{ fontSize: 12 }}>Answers come from soc-lens data and can be wrong. Check the alert or device before acting.</span>
         </form>
       </aside>
     </>

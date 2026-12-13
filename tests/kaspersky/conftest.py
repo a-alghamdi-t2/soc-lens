@@ -19,8 +19,8 @@ def conn():
         pytest.skip("TEST_DATABASE_URL not set")
     with connect(URL) as c:
         c.autocommit = True
-        c.execute("DROP TABLE IF EXISTS notification_events, rule_notifications, fact_proposals, resolve_suggestions, notifications, sessions, invites, users, device_fact_history, device_facts, device_reviews, tool_calls, actions, action_templates, sweep_findings, verdicts, agent_runs, settings_changes, settings, incident_events, incidents, events, devices, checkpoints, "
-                  "_yoyo_migration, _yoyo_log, _yoyo_version, yoyo_lock CASCADE")
+        c.execute("DROP SCHEMA public CASCADE")
+        c.execute("CREATE SCHEMA public")
     apply_migrations(URL)
     with connect(URL) as c:
         c.autocommit = True

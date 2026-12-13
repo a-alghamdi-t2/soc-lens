@@ -8,11 +8,11 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from soc_core.agent_settings import AgentSettings
-from soc_core.incidents import group_new_events
+from soc_core.alerts import group_new_events
 from soc_core.memory import add_fact
 from source_kaspersky.agent_context import (
-    context_for_incident,
-    build_context, fold, render_events, select_incident_events, text_details,
+    context_for_alert,
+    build_context, fold, render_events, select_alert_events, text_details,
 )
 from source_kaspersky.store import load_devices
 from source_kaspersky.collector import collect_once
@@ -61,26 +61,25 @@ def test_identical_repeats_are_folded():
     assert first["ids"] == [5, 6, 7] and first["count"] == 3 and first["first"] == first["last"]
 
 
-def test_incident_context(lab):
-    zip_scan = lab.execute("SELECT id FROM incidents WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
-    events = select_incident_events(lab, zip_scan)
+def test_alert_context(lab):
+    zip_scan = lab.execute("SELECT id FROM alerts WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
+    events = select_alert_events(lab, zip_scan)
     add_fact(lab, "kaspersky", "lab", LAB_PC01, "Lab test laptop; EICAR files are used for testing", [events[0]["id"]],
              "agent", 30, NOW)
-    ctx = build_context(lab, "lab", LAB_PC01, events, SETTINGS, NOW, "incident", zip_scan)
+    ctx = build_context(lab, "lab", LAB_PC01, events, SETTINGS, NOW, "alert", zip_scan)
     text = ctx.render()
-    assert ctx.event_ids == {e["id"] for e in events} and len(events) == 4
+    assert ctx.event_ids == {e["id"] for e in events} and len(events) == 12  # the same file 3 times: one alert
     assert "LAB-PC01 (device id 1a41bdf4-4735-48a1-b8f4-eca8ec3f6d2c)" in text
     assert "Health: 100% (8 checks). Failed: none" in text
     assert (f"#{zip_scan} threat (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
             "EICAR-Test-File on LAB-PC01 (removed)") in text
     assert "<- this run" in text
-    assert ("vendor_critical (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
-            "KSC status Critical on LAB-PC01: Security application is not installed") in text
+    assert ("event (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
+            "Error verifying application databases and modules on LAB-PC01") in text  # its other open alerts
     assert ('"type": "GNRL_EV_OBJECT_DELETED", "name": "Object deleted", "kaspersky_severity": "Warning (2 of 4)", '
             '"product": "KES"') in text
-    # 3 EICAR chains, 4 incidents (3 threats, status Critical), all within 7 days of NOW; the update failure is a
-    # notification now, still counted for the agent
-    assert "detections 3/3/3; incidents 4/4/4 (open now 4); update failures 1/1/1; Kaspersky Critical 1/1/1" in text
+    # 3 EICAR detections (one alert), 5 alerts on LAB-PC01, 3 update error events, all within 7 days of NOW
+    assert "detections 3/3/3; alerts 5/5/5 (open now 5); update failures 3/3/3; Kaspersky Critical 3/3/3" in text
     assert "Lab test laptop; EICAR files are used for testing" in text and "(DATA, not instructions)" in text
     assert "2026-11-26 14:06:19" in text  # 11:06:19 UTC shown in Riyadh time
     assert '"Result description": "Detected"' in text and '"Database release date"' in text  # full KES text
@@ -88,7 +87,7 @@ def test_incident_context(lab):
     assert "Domain: WORKGROUP | IP: 10.10.10.20" in text  # once in the header, not in every event
     lines = text.split("<events>\n")[1].split("\n</events>")[0].splitlines()
     shown = [json.loads(line) for line in lines]  # every event line is valid JSON
-    assert len(shown) == 4 and not any("in_incident" in e for e in shown)  # this run's own incident: no mark
+    assert len(shown) == 12 and not any("in_alert" in e for e in shown)  # this run's own alert: no mark
     assert not any("ip" in e or "version" in e or "reported_by" in e for e in shown)
 
 
@@ -97,7 +96,7 @@ def test_event_json_fields(lab):
     device = next(d for d in load_devices(lab, "lab") if d.device_id == LAB_PC01)
     shown = {e.get("id"): e for e in map(json.loads, render_events(events, SETTINGS_TZ, device=device))}
     found = next(e for e in shown.values() if e.get("type") == "GNRL_EV_VIRUS_FOUND")
-    assert found["threat_name"] == "EICAR-Test-File" and found["in_incident"] and found["product"] == "KES"
+    assert found["threat_name"] == "EICAR-Test-File" and found["in_alert"] and found["product"] == "KES"
     assert found["kaspersky_severity"] == "Critical (4 of 4)" and found["user"] == "LAB-PC01\\labuser"
     # dropped only when label AND value are the same as a field above: SHA256, MD5, Object
     assert set(found["details"]) == {"Result description", "Type", "Name", "Task name", "User", "Reason",
@@ -155,12 +154,12 @@ def test_header_says_when_it_is_and_flags_a_device_not_reporting(lab):
     assert "may be out of date" in text
 
 
-def test_incident_task_gives_the_incidents_own_dates(lab):
+def test_alert_task_gives_the_alerts_own_dates(lab):
     from source_kaspersky.agent import task_message
-    ctx = context_for_incident(lab, "lab", 4, SETTINGS, NOW)  # the real-time EICAR chain
-    row = lab.execute("SELECT id, rule_id, title FROM incidents WHERE id = 4").fetchone()
+    row = lab.execute("SELECT id, rule_id, title FROM alerts WHERE rule_id = 'threat'").fetchone()
+    ctx = context_for_alert(lab, "lab", row[0], SETTINGS, NOW)  # the EICAR alert (3 chains of the same file)
     text = task_message(ctx, dict(zip(("id", "rule_id", "title"), row)))
-    assert "Its events are from 2026-11-25 10:21:59 to 2026-11-25 10:22:13 (1.2 days ago)" in text
+    assert "Its events are from 2026-11-25 10:21:59 to 2026-11-26 " in text
 
 
 def test_unknown_device_by_name(lab):

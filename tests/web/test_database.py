@@ -77,7 +77,7 @@ def test_pages_export_and_timeout(site, monkeypatch):
 def test_tables_and_one_table(site):
     app, admin, ids = site
     names = [t["name"] for t in admin.get("/api/database/tables").json()["items"]]
-    assert {"events", "users", "incidents"} <= set(names)
+    assert {"events", "users", "alerts"} <= set(names)
     t = admin.get("/api/database/tables/users").json()
     assert "email" in [c["name"] for c in t["columns"]] and t["preview"]["rows"]
     assert t["sql"].startswith("SELECT * FROM users") and t["preview"]["total"] == len(t["preview"]["rows"])
@@ -100,40 +100,11 @@ def test_migration_keeps_what_people_could_do(db_url):
     with connect(db_url) as c:
         c.autocommit = True
         c.execute("INSERT INTO users (email, password_hash, pages, abilities, created_by) VALUES "
-                  "('old@example.com', 'x', '{dashboard,actions}', '{change_settings,close_incidents}', 'test'), "
+                  "('old@example.com', 'x', '{dashboard,actions}', '{change_settings,close_alerts}', 'test'), "
                   "('plain@example.com', 'x', '{dashboard}', '{}', 'test')")
         c.execute(MIGRATION.read_text().split("COMMENT ON")[0].replace("-- depends:", "--"))
         rows = dict(c.execute("SELECT email, abilities FROM users WHERE created_by = 'test'").fetchall())
-    assert set(rows["old@example.com"]) == {"close_incidents", "view_settings", "settings_collection", "settings_health",
+    assert set(rows["old@example.com"]) == {"close_alerts", "view_settings", "settings_collection", "settings_health",
                                              "settings_agent", "settings_actions", "settings_notifications",
                                              "device_memory", "request_actions"}
     assert rows["plain@example.com"] == []
-
-
-SHORT_TITLES = Path(__file__).resolve().parents[2] / "migrations" / "0003.short-incident-titles.sql"
-
-
-def test_migration_shortens_old_titles(db_url):
-    cert = ("The application established a connection to a website with an untrusted certificate: Event type: The application "
-            "established a connection to a website with an untrusted certificate\r\nComponent: Protection\r\nServer address: "
-            "relay-4757ad50.net.anydesk.com\r\nName: AnyDesk.exe\r\nProcess ID: 4748\r\nCertificate verification status: "
-            "Invalid certificate name (PC-1)")
-    ksn = ("KSN servers unavailable: Event type: KSN servers unavailable\r\nName: avp.exe\r\nComponent: Protection\r\n"
-           "Additional: Configuration issue: No network connection (PC-2)")
-    olds = {cert: "The application established a connection to a website with an untrusted certificate on PC-1 · "
-                  "relay-4757ad50.net.anydesk.com",
-            ksn: "KSN servers unavailable on PC-2 · Configuration issue: No network connection",
-            "KSN servers unavailable: 2 notices (PC-3)": "KSN servers unavailable on PC-3 · 2 notices",
-            "KSC status Critical: Protection is disabled; Security application is not running (PC-4)":
-                "KSC status Critical on PC-4: Protection is disabled; Security application is not running",
-            "Already short on PC-5": "Already short on PC-5"}
-    with connect(db_url) as c:
-        c.autocommit = True
-        for title in olds:
-            c.execute("INSERT INTO incidents (source, source_instance, rule_id, group_key, entry_point, title, first_seen, "
-                      "last_seen) VALUES ('kaspersky', 'x', 'vendor_critical', 'k', 'C', %s, now(), now())", (title,))
-        c.execute("INSERT INTO incidents (source, source_instance, rule_id, group_key, entry_point, title, first_seen, "
-                  "last_seen) VALUES ('kaspersky', 'x', 'threat', 'k', 'B', %s, now(), now())", (ksn,))
-        c.execute(SHORT_TITLES.read_text().replace("-- depends:", "--"))
-        got = [r[0] for r in c.execute("SELECT title FROM incidents WHERE source_instance = 'x' ORDER BY id")]
-    assert got == [*olds.values(), ksn]  # other rules are left alone

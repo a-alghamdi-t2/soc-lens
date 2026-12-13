@@ -1,16 +1,16 @@
 import { Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { KASPERSKY_COLOR, ago, incKey, plural } from '../api.js';
-import { ASev, Device, Empty, KSev, Source } from './Bits.jsx';
+import { KASPERSKY_COLOR, ago, alrKey, plural } from '../api.js';
+import { ASev, Device, Empty, KSev, TypeTag } from './Bits.jsx';
 import Icon from './Icon.jsx';
 
-// ---------- incidents ----------
+// ---------- alerts ----------
 
-// The incident table used on Overview, Incidents and a device's page.
+// The alert table used on Overview, Alerts and a device's page.
 // `href(i)` makes each row open that address; `onPick(i)` is called instead when given.
 // `compact` puts the device under the title instead of in its own column.
 // `byDay` puts a Today / Yesterday / … heading above each day's rows (by last update).
-export function IncidentTable({ items, selected, href, onPick, compact = false, showDevice = true, byDay = false, empty = 'No incidents.' }) {
+export function AlertTable({ items, selected, href, onPick, compact = false, showDevice = true, byDay = false, empty = 'No alerts.' }) {
   const navigate = useNavigate();
   if (!items.length) return <Empty text={empty} />;
   const open = (i) => (onPick ? onPick(i) : href && href(i) ? navigate(href(i)) : null);
@@ -23,7 +23,7 @@ export function IncidentTable({ items, selected, href, onPick, compact = false, 
         <col style={{ width: 98 }} /><col style={{ width: 82 }} /><col style={{ width: 128 }} />
       </colgroup>
       <thead>
-        <tr><th>Key</th><th>Incident</th>{deviceCol && <th>Device</th>}<th>Kaspersky</th><th>Agent</th><th className="right">Updated</th></tr>
+        <tr><th>Key</th><th>Alert</th>{deviceCol && <th>Device</th>}<th>Kaspersky</th><th>Agent</th><th className="right">Updated</th></tr>
       </thead>
       <tbody>
         {items.map((i, k) => (
@@ -35,11 +35,11 @@ export function IncidentTable({ items, selected, href, onPick, compact = false, 
             onClick={clickable ? () => open(i) : undefined}
             onKeyDown={clickable ? (e) => { if (e.key === 'Enter') open(i); } : undefined}
             tabIndex={clickable ? 0 : undefined} aria-selected={String(i.id) === String(selected) || undefined}>
-            <td className="key">{incKey(i.id)}</td>
+            <td className="key">{alrKey(i.id)}</td>
             <td>
               <div className="t1 ell" title={i.title}>{i.title}</div>
               <div className="t2">
-                <Source tab={i.tab} />
+                <TypeTag rule={i.rule_id} name={i.type_name} />
                 {compact && showDevice && i.device_names.length > 0 && <Device name={i.device_names.join(', ')} size={13} />}
                 {i.status === 'closed' && <span className="status"><i style={{ background: 'var(--ok)' }} />Closed</span>}
                 {i.looks_resolved && <span className="tag-ok" title="The agent thinks this is resolved. Open it to close or dismiss."><Icon name="check" size={12} />Looks resolved</span>}

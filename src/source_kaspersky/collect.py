@@ -11,7 +11,7 @@ scale to zero between saves (Free plan: 100 CU-hours a month, suspends after 5 i
 - devices: refreshed every --devices-every seconds (default 900: the Network Agent syncs every 15 min)
 - one KSC login kept for the whole loop (each login is an audit event on KSC)
 - the database connection is opened for a cycle that saves, then closed
-- with --agent: after a cycle that saved events, the agent reviews new or changed incidents right
+- with --agent: after a cycle that saved events, the agent reviews new or changed alerts right
   away (agent_loop.py). When reviews are left over (the per-cycle cap, or a retry waiting) it looks
   again every AgentTimer.PENDING_EVERY seconds, never just to look.
 - with --actions: follows approved and running actions every cycle while one is active (KSC each
@@ -33,7 +33,7 @@ from pathlib import Path
 
 from soc_core.console import utf8_output
 from soc_core.db import connect
-from soc_core.incidents import GroupingSummary, group_new_events
+from soc_core.alerts import GroupingSummary, group_new_events
 from soc_core.settings import get_settings
 from source_kaspersky.actions import actions_step, sync_templates
 from source_kaspersky.agent_loop import StepSummary, agent_step
@@ -76,10 +76,10 @@ def setup_logging() -> None:
 
 def report(s: Summary, g: GroupingSummary) -> None:
     log.info("devices refreshed: %s, events read: %s, new saved: %s%s, bookmark: %s; "
-             "grouping: %s events checked, %s incidents opened, %s updated, %s notifications opened",
+             "grouping: %s events checked, %s alerts opened, %s updated, %s new event types",
              s.devices, s.events_read, s.events_saved,
              f" (skipped {s.events_skipped} older than the start date)" if s.events_skipped else "", s.last_event_id,
-             g.events_checked, len(g.incidents_opened), len(g.incidents_updated), len(g.notifications_opened))
+             g.events_checked, len(g.alerts_opened), len(g.alerts_updated), len(g.new_types))
 
 
 def run_cycle(source, db_url: str, instance: str, refresh_devices: bool) -> tuple[Summary, GroupingSummary]:
@@ -103,7 +103,7 @@ def make_model():
 def run_agent_step(model, db_url: str, instance: str) -> StepSummary:
     with connect(db_url) as conn:
         a = agent_step(conn, model, instance, utc_now())
-    log.info("agent: %s incident reviews, %s failed%s", a.incident_runs, a.failed,
+    log.info("agent: %s alert reviews, %s failed%s", a.alert_runs, a.failed,
              "; work waiting" if a.pending else "")
     return a
 
@@ -111,7 +111,7 @@ def run_agent_step(model, db_url: str, instance: str) -> StepSummary:
 class AgentTimer:
     """When the agent should run inside the loop, without waking the database just to look: after a cycle
     that saved events, and while reviews are waiting, every PENDING_EVERY seconds. The first step runs at once
-    (incidents left from before a restart)."""
+    (alerts left from before a restart)."""
 
     PENDING_EVERY = 120
 
@@ -249,13 +249,13 @@ def main():
     print(f"Source {core.event_source}, instance {instance}")
     print(f"Devices refreshed: {s.devices}")
     print(f"Events read: {s.events_read}, new saved: {s.events_saved}, bookmark now: {s.last_event_id}")
-    print(f"Grouping: {g.events_checked} events checked, {len(g.incidents_opened)} incidents opened, "
-          f"{len(g.incidents_updated)} updated, {len(g.notifications_opened)} notifications opened")
+    print(f"Grouping: {g.events_checked} events checked, {len(g.alerts_opened)} alerts opened, "
+          f"{len(g.alerts_updated)} updated, {len(g.new_types)} new event types")
     for w in s.warnings:
         print(f"WARNING: {w}")
     if model is not None:
         a = run_agent_step(model, db_url, instance)
-        print(f"Agent: {a.incident_runs} incident reviews, {a.failed} failed")
+        print(f"Agent: {a.alert_runs} alert reviews, {a.failed} failed")
 
 
 if __name__ == "__main__":

@@ -160,7 +160,7 @@ export function HealthSettings() {
 
 const AGENT_FIELDS = [
   ['Limits', [
-    ['max_runs_per_cycle', 'Incident reviews per collector cycle', 'Keeps Groq use bounded.'],
+    ['max_runs_per_cycle', 'Alert reviews per collector cycle', 'Keeps Groq use bounded.'],
     ['max_tool_calls', 'Tool calls per run', 'How many lookups the agent may make while reviewing.'],
     ['chat_max_tool_calls', 'Tool calls per Ask question', 'For the Ask soc-lens bar and the terminal chat.'],
     ['retry_minutes', 'Retry a failed review after (minutes)', ''],
@@ -182,7 +182,7 @@ export function AgentSettings() {
   const set = (k, v) => e.setDraft((d) => ({ ...d, [k]: v }));
   return (
     <>
-      <p className="hint">How the agent reviews incidents. Times are shown in {e.draft.display_timezone}.</p>
+      <p className="hint">How the agent reviews alerts. Times are shown in {e.draft.display_timezone}.</p>
       {AGENT_FIELDS.map(([group, fields]) => (
         <section key={group} className="card">
           <div className="card-h"><h2>{group}</h2></div>
@@ -240,7 +240,7 @@ function AgentTemplates() {
       <section className="card">
         <div className="card-h"><h2>What the agent may suggest</h2></div>
         <div className="card-b" style={{ paddingBottom: 12 }}>
-          <p className="hint" style={{ margin: 0 }}>The agent sees the ticked templates with their "when to use" text. What it suggests waits for a person to approve, on the incident or the Actions page. Templates are KSC tasks whose name starts with {data.prefix ? <code>{data.prefix}</code> : 'anything (no prefix)'}; the prefix is changed on the Actions page.</p>
+          <p className="hint" style={{ margin: 0 }}>The agent sees the ticked templates with their "when to use" text. What it suggests waits for a person to approve, on the alert or the Actions page. Templates are KSC tasks whose name starts with {data.prefix ? <code>{data.prefix}</code> : 'anything (no prefix)'}; the prefix is changed on the Actions page.</p>
         </div>
         {data.items.length === 0 ? <p className="empty">No templates yet. Create a task in the KSC console{data.prefix ? <> named <code>{data.prefix} …</code></> : null}.</p> : (
           <>
@@ -352,11 +352,7 @@ export function ActionSettings() {
   );
 }
 
-// soc-lens rules make notifications (never emailed) since 12/03, so they aren't offered here.
-const SOURCES = [['kaspersky', 'Kaspersky alerts'], ['agent', 'Found by the agent']];
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const SEV_OPTIONS = { k: [[0, 'Never on its own'], [1, 'Info or higher'], [2, 'Warning or higher'], [3, 'Error or higher'], [4, 'Critical only']],
-  a: [[0, 'Never on its own'], [1, '1 of 4 or higher'], [2, '2 of 4 or higher'], [3, '3 of 4 or higher'], [4, '4 of 4 only']] };
 
 const STATUS_COLOR = { sent: 'var(--ok)', failed: 'var(--crit)' };
 
@@ -405,35 +401,13 @@ export function NotificationSettings() {
     <>
       <p className="hint">Sent by the web app (python -m soc_web must be running) through the mail server in .env. People get them if they are admins or can get emails, and haven't turned them off on their account page.</p>
 
+      {/* Paused (12/13): alerts are not emailed; incident emails come back with real incidents (batch 6). */}
       <section className="card">
         <div className="form-row">
           <div className="lbl"><b style={{ fontWeight: 600 }}>Incident emails</b>
-            <span className="muted">To {names(people.incident)}{v.incidents_on && v.incidents_since ? `. On since ${when(v.incidents_since)}.` : ''}</span></div>
-          <Switch on={v.incidents_on} label="Incident emails" onChange={(x) => set('incidents_on', x)} />
+            <span className="muted">Paused: alerts are not emailed. Emails come back for real incidents, decided by the incident agent. They will go to {names(people.incident)}.</span></div>
+          <span className="badge warn"><span className="dot" style={{ background: 'var(--warn)' }} />Paused</span>
         </div>
-        {v.incidents_on && (
-          <div className="form-rows" style={{ borderTop: '1px solid var(--line)' }}>
-            <div className="form-row" style={{ alignItems: 'start' }}><div className="lbl"><span>From these sources</span><span className="muted">Which kinds of incident can send an email.</span></div>
-              <div className="col" style={{ width: 220 }}>
-                {SOURCES.map(([k, l]) => (
-                  <div key={k} className="toggle-row"><span>{l}</span>
-                    <Switch on={v.sources.includes(k)} label={l} onChange={(x) => set('sources', x ? [...v.sources, k] : v.sources.filter((y) => y !== k))} /></div>
-                ))}
-              </div></div>
-            <div className="form-row"><label htmlFor="mk"><span>Kaspersky severity</span><span className="muted">Email when Kaspersky's severity is at least this.</span></label>
-              <select id="mk" className="input" value={v.min_kaspersky_severity} onChange={(ev) => set('min_kaspersky_severity', Number(ev.target.value))}>
-                {SEV_OPTIONS.k.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></div>
-            <div className="form-row"><label htmlFor="ma"><span>Agent severity</span><span className="muted">Or when the agent's severity is at least this.</span></label>
-              <select id="ma" className="input" value={v.min_agent_severity} onChange={(ev) => set('min_agent_severity', Number(ev.target.value))}>
-                {SEV_OPTIONS.a.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></div>
-            <div className="form-row"><label htmlFor="wr"><span>Wait for the agent (minutes)</span><span className="muted">So the email can say what the agent thinks. Sent anyway after this.</span></label>
-              <NumberField id="wr" value={v.wait_for_review_minutes} min={0} max={240} onChange={(x) => set('wait_for_review_minutes', x)} /></div>
-            <div className="form-row"><label htmlFor="gap"><span>At most one email every (minutes)</span><span className="muted">Incidents that arrive meanwhile go into the next email.</span></label>
-              <NumberField id="gap" value={v.min_minutes_between} min={0} max={1440} onChange={(x) => set('min_minutes_between', x)} /></div>
-            <div className="form-row"><label htmlFor="mx"><span>Incidents per email</span><span className="muted">The rest wait for the next email.</span></label>
-              <NumberField id="mx" value={v.max_per_email} min={1} max={50} onChange={(x) => set('max_per_email', x)} /></div>
-          </div>
-        )}
       </section>
 
       <section className="card">
@@ -454,7 +428,6 @@ export function NotificationSettings() {
         <div className="card-f" style={{ borderTop: 0 }}>
           <span className="small muted grow">Send an example to yourself</span>
           {test?.text && <span className={test.ok ? 'ok-text' : 'err-text'}>{test.text}</span>}
-          <button type="button" className="btn sm" disabled={Boolean(test?.busy)} onClick={() => sendTest('incident')}><Icon name="mail" size={13} />Incident email</button>
           <button type="button" className="btn sm" disabled={Boolean(test?.busy)} onClick={() => sendTest('weekly')}><Icon name="mail" size={13} />Weekly report</button>
         </div>
       </section>

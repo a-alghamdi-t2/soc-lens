@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from soc_core.incidents import group_new_events
+from soc_core.alerts import group_new_events
 from source_kaspersky.agent_tools import TOOLS, ToolEnv, run_tool, tool_schemas
 from source_kaspersky.collector import collect_once
 from source_kaspersky.fake import FakeKsc
@@ -36,16 +36,16 @@ def call(env, name, **args):
 
 def test_schemas_are_what_the_model_gets():
     names = [s["function"]["name"] for s in tool_schemas()]
-    assert names == ["get_events", "get_event_raw", "get_device", "get_incidents", "find_related", "get_fleet_stats"]
+    assert names == ["get_events", "get_event_raw", "get_device", "get_alerts", "find_related", "get_fleet_stats"]
     ev = next(s for s in tool_schemas() if s["function"]["name"] == "get_events")["function"]["parameters"]
     assert ev["required"] == ["device"] and set(ev["properties"]) == {"device", "start", "end", "event_type", "page"}
 
 
-def test_get_events_time_range_pages_and_incident_mark(env):
+def test_get_events_time_range_pages_and_alert_mark(env):
     text = call(env, "get_events", device="LAB-PC01", start="2026-11-25", end="2026-11-25 23:59")
     assert text.startswith("Events for LAB-PC01: ") and "page 1 of 1" in text
     eid = env.conn.execute("SELECT id FROM events WHERE source_event_id = 249").fetchone()[0]
-    assert f'{{"id": {eid}, ' in text and '"in_incident": [' in text  # EICAR chain events are in incidents
+    assert f'{{"id": {eid}, ' in text and '"in_alert": [' in text  # EICAR chain events are in alerts
     lines = text.split("<events>\n")[1].split("\n</events>")[0].splitlines()
     assert all(json.loads(line) for line in lines)
     assert "2026-11-25 10:21:59" in text  # Riyadh time
@@ -69,12 +69,12 @@ def test_get_device_lists_every_check(env):
     assert "pass  In a managed group (12.5%): In group Managed devices" in text
 
 
-def test_get_incidents(env):
-    text = call(env, "get_incidents", device="LAB-PC01")
-    assert "Incidents for LAB-PC01 (any): 4" in text  # the update failure is a notification now
+def test_get_alerts(env):
+    text = call(env, "get_alerts", device="LAB-PC01")
+    assert "Alerts for LAB-PC01 (any): 5" in text  # two update errors, a task warning, a licence notice, EICAR
     assert ("open (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
-            "EICAR-Test-File on LAB-PC01") in text and "Update failed" not in text
-    assert "Incidents for LAB-PC01 (any, since 2026-11-26): 1" in call(env, "get_incidents", device=LAB_PC01,
+            "EICAR-Test-File on LAB-PC01") in text and "Error verifying application databases" in text
+    assert "Alerts for LAB-PC01 (any, since 2026-11-26): 0" in call(env, "get_alerts", device=LAB_PC01,
                                                                        since="2026-11-26")
 
 
@@ -110,20 +110,20 @@ def test_errors_come_back_as_text(env):
     assert not ok and "Can't read the time 'yesterday'" in text
 
 
-def test_events_carry_their_incidents(env):
+def test_events_carry_their_alerts(env):
     events = device_events(env.conn, "lab", LAB_PC01)
-    marked = {e["source_event_id"]: e["incident_ids"] for e in events if e["incident_ids"]}
-    # the failed update (218-220) is in a notification, not an incident
-    assert {84, 249, 250, 251, 252, 293, 294, 295, 296, 450, 451, 452, 453} == set(marked)
+    marked = {e["source_event_id"]: e["alert_ids"] for e in events if e["alert_ids"]}
+    # "Device status is Critical" (84) is off by default (12/10): in no alert
+    assert {218, 219, 220, 226, 249, 250, 251, 252, 292, 293, 294, 295, 296, 450, 451, 452, 453} == set(marked)
 
 
 def test_tools_are_read_only(env):
-    before = env.conn.execute("SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM incidents)").fetchone()
+    before = env.conn.execute("SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM alerts)").fetchone()
     valid = {"get_events": {"device": "LAB-PC01"}, "get_event_raw": {"event_id": 1}, "get_device": {"device": "LAB-PC01"},
-             "get_incidents": {"device": "LAB-PC01"}, "find_related": {"value": EICAR},
+             "get_alerts": {"device": "LAB-PC01"}, "find_related": {"value": EICAR},
              "get_fleet_stats": {"event_type": "GNRL_EV_VIRUS_FOUND"}}
     assert set(valid) == set(TOOLS)
     for name, args in valid.items():
         assert run_tool(env, name, args)[1], name  # each one really ran
-    assert env.conn.execute("SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM incidents)").fetchone() == before
+    assert env.conn.execute("SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM alerts)").fetchone() == before
     assert json.dumps(tool_schemas())  # serialisable as sent to the model

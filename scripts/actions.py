@@ -50,7 +50,7 @@ def show_list(conn, instance, tz):
         decided = f", {a['status']} by {a['decided_by']}" if a["decided_by"] else ""
         print(f"  #{a['id']} {a['template_name']} on {', '.join(a['device_names'])} | {a['status']}{decided} | requested by "
               f"{a['requested_by']} {fmt_time(a['requested_at'], tz)}"
-              f"{' | incident #' + str(a['incident_id']) if a['incident_id'] else ''}\n      {a['reason']}")
+              f"{' | alert #' + str(a['alert_id']) if a['alert_id'] else ''}\n      {a['reason']}")
 
 
 def show_one(conn, action_id, tz):
@@ -58,7 +58,7 @@ def show_one(conn, action_id, tz):
         a = cur.execute("SELECT * FROM actions WHERE id = %s", (action_id,)).fetchone()
     if a is None:
         sys.exit(f"No action {action_id}.")
-    for key in ("template_name", "template_task_id", "status", "device_names", "reason", "requested_by", "agent_run_id", "incident_id",
+    for key in ("template_name", "template_task_id", "status", "device_names", "reason", "requested_by", "agent_run_id", "alert_id",
                 "decided_by", "decision_note", "ksc_task_id", "last_event_id", "error"):
         if a[key] not in (None, [], ""):
             print(f"{key}: {a[key]}")

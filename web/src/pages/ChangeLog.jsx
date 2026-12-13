@@ -1,28 +1,30 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { actKey, ago, api, incKey, initials, ntfKey, when } from '../api.js';
+import { actKey, ago, api, alrKey, initials, seesSettings, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import { DAY, dayLabel } from '../components/Lists.jsx';
 
-const KINDS = [['all', 'All'], ['settings', 'Settings'], ['users', 'Users'], ['incidents', 'Incidents'], ['actions', 'Actions'], ['notifications', 'Notifications'], ['devices', 'Devices'], ['database', 'Database']];
+const KINDS = [['all', 'All'], ['settings', 'Settings'], ['users', 'Users'], ['alerts', 'Alerts'], ['event_types', 'Event types'], ['actions', 'Actions'], ['devices', 'Devices'], ['database', 'Database']];
 const SETTING_NAMES = { health_checks: 'Health checks', agent: 'Agent settings', actions: 'Action settings', action_prefix: 'Template prefix', collection: 'Collection', notifications: 'Email settings' };
 
 function describe(key, user, item = {}) {
   if (key.startsWith('user:')) return { icon: 'user', title: key.slice(5) };
-  if (key.startsWith('incident:')) {
-    const id = key.slice(9);
-    return { icon: 'incidents', title: user.pages.includes('incidents') ? <Link className="link accent" to={`/incidents?status=all&id=${id}`}>{incKey(id)}</Link> : incKey(id) };
+  if (key.startsWith('incident:')) return { icon: 'alerts', title: `INC-${key.slice(9)} (before 12/13)` };
+  if (key.startsWith('event_type:')) {
+    const name = item.new_value?.name || item.old_value?.name || key.slice(11);
+    return { icon: 'events', title: seesSettings(user) ? <Link className="link accent" to="/settings/event-types">Event type: {name}</Link> : `Event type: ${name}` };
+  }
+  if (key.startsWith('alert:')) {
+    const id = key.slice(6);
+    return { icon: 'alerts', title: user.pages.includes('alerts') ? <Link className="link accent" to={`/alerts?status=all&id=${id}`}>{alrKey(id)}</Link> : alrKey(id) };
   }
   if (key.startsWith('action:')) return { icon: 'actions', title: actKey(key.slice(7)) };
   if (key.startsWith('template:')) return { icon: 'actions', title: `Template: ${item.new_value?.template || item.old_value?.template || key.slice(9)}` };
   if (key === 'action_prefix') return { icon: 'actions', title: 'Template prefix' };
-  if (key.startsWith('notification:')) {
-    const id = key.slice(13);
-    return { icon: 'bell', title: user.pages.includes('notifications') ? <Link className="link accent" to={`/notifications?status=all&id=${id}`}>{ntfKey(id)}</Link> : ntfKey(id) };
-  }
+  if (key.startsWith('notification:')) return { icon: 'bell', title: `NTF-${key.slice(13)} (before 12/13)` };
   if (key === 'database:query') return { icon: 'database', title: 'Database query' };
   if (key.startsWith('device:')) {
     const id = key.slice(7);
@@ -58,7 +60,8 @@ function Changes({ item }) {
   const before = flatten(item.old_value ?? {});
   const after = flatten(item.new_value ?? {});
   // Only what the new value holds: a field missing from an older save is not a change.
-  const paths = Object.keys(after).filter((p) => JSON.stringify(before[p]) !== JSON.stringify(after[p]));
+  const paths = Object.keys(after).filter((p) => JSON.stringify(before[p]) !== JSON.stringify(after[p])
+    && !(item.key.startsWith('event_type:') && p === 'name'));  // the type's name is in the title
   if (paths.length === 0) return <span className="small faint">Saved with no changes</span>;
   const shown = paths.slice(0, 8);
   return (
@@ -115,7 +118,7 @@ export default function ChangeLog() {
         <form className="search" style={{ width: 320 }} onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}>
           <Icon name="search" size={14} />
           <label htmlFor="cq" className="sr-only">Search the change log</label>
-          <input id="cq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by person or item, e.g. incident:12" />
+          <input id="cq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by person or item, e.g. alert:12" />
           {query && <button type="button" className="link" onClick={() => { setQ(''); setQuery(''); }}>Clear</button>}
         </form>
       </div>

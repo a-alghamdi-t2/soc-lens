@@ -1,4 +1,4 @@
-"""Chat with soc-lens in the terminal (step 6): ask about devices, events, incidents and the agent's
+"""Chat with soc-lens in the terminal (step 6): ask about devices, events, alerts and the agent's
 reviews. Read only; nothing is stored. Type "exit" (or press Ctrl+C) to leave, "new" to start over.
 
 Run from the soc-lens folder (GROQ_API_KEY in .env):

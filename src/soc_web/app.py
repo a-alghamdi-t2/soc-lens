@@ -101,7 +101,7 @@ def need_settings_view(user: U.User = Depends(me)) -> U.User:
 
 
 def need_ability(ability: str) -> Callable:
-    """Dependency: signed in, and allowed to do this (approve actions, close incidents, ...)."""
+    """Dependency: signed in, and allowed to do this (approve actions, close alerts, ...)."""
     def check(user: U.User = Depends(me)) -> U.User:
         if not user.can(ability):
             raise HTTPException(403, "You are not allowed to do this.")

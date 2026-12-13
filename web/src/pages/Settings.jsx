@@ -6,6 +6,7 @@ import { PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
 import { ActionSettings, AgentSettings, CollectionSettings, HealthSettings, NotificationSettings } from './SettingsForms.jsx';
 import Users from './Users.jsx';
+import EventTypes from './EventTypes.jsx';
 import { toast } from '../components/Toast.jsx';
 
 function Mail() {
@@ -55,6 +56,7 @@ export default function Settings() {
   const first = user.is_admin ? '/settings/users' : '/settings/collection';
   const sections = [
     ['collection', 'Collection', CollectionSettings],
+    ['event-types', 'Event types', EventTypes],
     ['health', 'Health checks', HealthSettings],
     ['agent', 'Agent', AgentSettings],
     ['actions', 'Actions', ActionSettings],

@@ -57,7 +57,7 @@ export default function Shell() {
     return () => window.removeEventListener('keydown', key);
   }, [canAsk]);
 
-  const count = { incidents: counts?.incidents_open, notifications: counts?.notifications_new, actions: counts?.actions_waiting };
+  const count = { alerts: counts?.alerts_open, actions: counts?.actions_waiting };
   const groups = [...new Set(MENU.map((m) => m.group))];
   const nav = ({ isActive }) => `nav${isActive ? ' active' : ''}`;
   const [scrolled, setScrolled] = useState(false);
@@ -92,7 +92,11 @@ export default function Shell() {
           );
         })}
         <div className="spacer" />
-        {canSettings && <NavLink to="/settings" className={nav} title={folded ? 'Settings' : undefined}><Icon name="settings" /><span className="text">Settings</span></NavLink>}
+        {canSettings && (
+          <NavLink to="/settings" className={nav} title={folded ? 'Settings' : undefined}><Icon name="settings" /><span className="text">Settings</span>
+            {counts?.new_types > 0 && <span className="count" title={`${counts.new_types} new event types to look at`}>{counts.new_types}</span>}
+          </NavLink>
+        )}
         <div className="me-row">
           <NavLink to="/account" className={({ isActive }) => `me${isActive ? ' active' : ''}`} title="Your account">
             <span className="avatar">{initials(user)}</span>
@@ -106,7 +110,7 @@ export default function Shell() {
         <header className={`top${scrolled ? ' scrolled' : ''}`}>
           {canAsk && (
             <button type="button" className="ask-open" onClick={() => setAsking(true)}>
-              <Icon name="spark" size={15} /><span className="ell">Ask soc-lens about devices, incidents or events</span><span className="kbd hide-sm">Ctrl K</span>
+              <Icon name="spark" size={15} /><span className="ell">Ask soc-lens about devices, alerts or events</span><span className="kbd hide-sm">Ctrl K</span>
             </button>
           )}
           <span className="spacer" />

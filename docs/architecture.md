@@ -49,7 +49,19 @@ flowchart LR
 | Version check | Compares each device's security software versions with the approved list and notifies on any mismatch (see [Software versions](#software-versions)) |
 | Action runner | Runs approved actions (full scan, third-party updates) through the source's API, logs them (see [Actions](#actions)) |
 
-## Grouping
+## Alerts (batch 5, decided 12/13; replaces the grouping below)
+
+**Everything is an alert; incidents come later.** Incidents were renamed **alerts** (keys ALR-12) and the Notifications page joined the Alerts page. Real incidents return in batch 6, decided by the incident agent on top of the alerts; until then incident emails are paused (the weekly report still goes out, counting alerts).
+
+- **Event types** (`event_types`, Settings → Event types): one row per type seen, keyed by KSC's code + name with progress numbers left out ("Running (25%)" is "Running"). Two switches: **Show in Alerts** (its events make or join an alert) and **Send to agent** (the agent reviews those alerts; needs Show). A type seen for the first time is marked **New** until someone changes it or presses Seen; it starts with the agreed defaults (`rules.DEFAULTS`, `NAME_DEFAULTS`), else Info off/off, Warning and above on/on. Each change goes to the change log.
+- **Grouping** (`soc_core/alerts.py`): an event whose type is shown joins the **open** alert of the same device + type (threats: device + SHA256, else threat + object; the detection chain types join one alert). No time window: an open alert takes every later match; once closed, the next match opens a new alert. A backup event with no hash makes no alert. The cross-device `threat_spread` rule was dropped (one alert per device).
+- **Always ignore** (on an alert): the type everywhere (Show off; needs "Change event types") or on that device only (`event_type_ignores`; needs "Close alerts"), optionally closing the open alerts it covers.
+- **The agent** reviews open alerts whose type has Send on: once, then again when events joined, at most once an hour. New events set an open "looks resolved" aside.
+- **Migration 0005** deleted the old incidents, notifications, reviews and suggestions (events, device memory, action history and people stay) and moved the grouping bookmark to the newest event, so alerts start from the events collected after the update. Event types are listed from the events already saved on the first run (marked seen).
+
+The section below is the history of the earlier design.
+
+## Grouping (before 12/13)
 
 **Incidents and notifications (decided 12/03, after the meeting with the SOC team):** soc-lens's own rules (today: "Update failed") make **notifications**, not incidents. They are grouped exactly as before (same rule, same device, within 60 minutes), shown on the Notifications page (keys NTF-12) and marked handled by anyone with that page; a handled one is never reused, new events open a new one. No agent review and no emails; the weekly report counts them in one line. Their events stay free, so an agent sweep can still open an incident about them, and the agent's device summary still counts update failures. Incidents come from Kaspersky's own alerts (including "same file on several devices", labelled Kaspersky alert since 12/03) and from agent sweeps. The email settings tab is called "Emails" to avoid confusion.
 

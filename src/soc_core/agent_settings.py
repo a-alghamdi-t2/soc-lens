@@ -23,7 +23,7 @@ class AgentSettings(BaseModel):
 
 # Settings of the sweep, removed on 12/10 (batch 4). Migration 0004 deletes them from the saved setting;
 # loading also leaves them out, so an older saved setting still loads.
-REMOVED = ("batch_size", "sweep_interval_minutes", "incident_min_severity", "ignored_login_accounts")
+REMOVED = ("batch_size", "sweep_interval_minutes", "alert_min_severity", "ignored_login_accounts")
 
 
 def load_agent_settings(conn) -> AgentSettings:

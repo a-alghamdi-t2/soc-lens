@@ -12,7 +12,7 @@ Words used below:
 | Group | Tables |
 |---|---|
 | What we collect | `events`, `devices`, `checkpoints` |
-| Grouping | `incidents`, `incident_events` |
+| Alerts | `alerts`, `alert_events`, `event_types`, `event_type_ignores` |
 | Settings | `settings`, `settings_changes` |
 | Investigation agent | `agent_runs`, `verdicts`, `tool_calls`, `device_facts`, `device_fact_history` (`sweep_findings` and `device_reviews` were dropped with the sweeps by migration 0004, 12/10) |
 | Actions | `actions` |
@@ -90,53 +90,46 @@ Bookmarks: how far a reader has got.
 
 ---
 
-## Grouping
+## Alerts (since 12/13, migration 0005)
 
-### incidents
-Events grouped by a rule, or opened by the agent's sweep. No severity of our own: Kaspersky's and the agent's.
+### alerts
+Events grouped per device and event type (threats: per device and file). No severity of our own: Kaspersky's and the agent's.
 
 | Column | Meaning |
 |---|---|
-| id | Incident number (#12) |
-| rule_id | Which rule: threat, threat_spread, update_failed, vendor_critical, agent_finding |
-| group_key | What its events share, e.g. device + SHA256 |
-| entry_point | B: our rules, C: Kaspersky's own alerts (A, the old sweep findings, were deleted by migration 0004) |
+| id | Alert number (ALR-12) |
+| rule_id | threat (a detection chain) or event (any other type) |
+| group_key | What its events share: device + type, or device + SHA256 |
+| type_key / type_name | The event type (`event_types.type_key`) of its first event, and its name |
 | title | Worked out from its events, e.g. "EICAR-Test-File on LAB-PC01 (removed)" |
 | vendor_severity | Kaspersky's highest severity among its events (1–4) |
 | agent_severity | The agent's judgement from its latest review (1–4); empty = not reviewed |
-| status | open or closed |
-| device_ids / device_names | Devices involved |
-| spread_key | What to look for on other devices (a SHA256) |
-| first_seen / last_seen | Its first and last event |
-| event_count | How many events |
-| details | Extra facts from the rule (e.g. outcome removed), or the sweep finding for agent incidents |
-| closed_at / closed_by / close_note | Closed by a person in the web app: when, who (email), why. New events then open a new incident |
+| status | open or closed. An open alert takes every later match; after closing, a new one opens |
+| device_ids / device_names | The device |
+| first_seen / last_seen, event_count, details | Its first and last event, how many, extra facts from the rule |
+| closed_at / closed_by / close_note | Closed by a person: when, who, why ("Always ignored …" when closed that way) |
 | created_at / updated_at | When opened; last changed |
 
-### rule_notifications
-What soc-lens's own rules found (e.g. a failed update), since 12/03. Grouped like incidents; no agent review, no emails.
+### alert_events
+Which events belong to which alert (`alert_id`, `event_id`).
+
+### event_types
+One row per event type seen, with its switches (Settings → Event types).
 
 | Column | Meaning |
 |---|---|
-| id | Notification number (NTF-12) |
-| rule_id / group_key | Which rule, and what its events share (the device) |
-| title / vendor_severity | From the rule; Kaspersky's highest severity among its events |
-| status | new or handled |
-| device_ids / device_names, first_seen / last_seen, event_count, details | As for incidents |
-| handled_at / handled_by | Who marked it handled, and when |
+| source / source_instance / type_key | The type: KSC code + name, e.g. `KLPRCI_TaskState\|Failed` |
+| event_type / name | KSC's code and name (no progress numbers) |
+| ksc_severity | The highest Kaspersky severity seen for it |
+| show_alert / send_agent | Show in Alerts; Send to agent (only with Show) |
+| seen | false = shown as New until someone looks at it |
+| event_count / first_seen / last_seen / sample_event_id | How many events, when, and the latest one as an example |
+| updated_by / updated_at | Who last changed a switch |
 
-### notification_events
-Which events belong to which notification (`notification_id`, `event_id`).
+### event_type_ignores
+"Always ignore" on one device: (`type_key`, `device_id`, `device_name`, `created_by`, `created_at`). Events of that type on that device make no alert.
 
-### incident_events
-Which events belong to which incident. An event is in one incident, plus a spread incident when the same file is on several devices.
-
-| Column | Meaning |
-|---|---|
-| incident_id | The incident |
-| event_id | The event (our `events.id`) |
-
----
+The old `incidents`, `incident_events`, `rule_notifications` and `notification_events` were removed or renamed by migration 0005. `verdicts`, `agent_runs`, `actions` and `resolve_suggestions` now have `alert_id`.
 
 ## Settings
 

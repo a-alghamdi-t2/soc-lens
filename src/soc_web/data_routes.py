@@ -1,4 +1,4 @@
-"""API for the pages that show data (step 8b): dashboard, incidents, devices, and the Ask bar.
+"""API for the pages that show data (step 8b): dashboard, alerts, devices, and the Ask bar.
 Each route checks that the person may open the page it belongs to."""
 
 from datetime import datetime
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from source_kaspersky.schema import utc_now
 
-from . import views
+from . import event_types, views
 from .app import db, me, need_ability, need_page
 from .ask import AskError, Conversations, ask
 from .users import User
@@ -55,30 +55,9 @@ def get_dashboard(request: Request, _: User = Depends(need_page("dashboard")), c
 
 @router.get("/counts")
 def get_counts(request: Request, user: User = Depends(me), conn: psycopg.Connection = Depends(db)):
-    """Small numbers for the menu: open incidents, new notifications and actions waiting, only for pages the person may open."""
-    return views.menu_counts(conn, request.app.state.instance, user.can_open("incidents"), user.can_open("actions"),
-                             user.can_open("notifications"))
-
-
-@router.get("/notifications")
-def get_notifications(request: Request, status: str = "new", q: str = "", page: int = 1,
-                      _: User = Depends(need_page("notifications")), conn: psycopg.Connection = Depends(db)):
-    return views.notifications_list(conn, _instance(request), status, q.strip()[:100], page)
-
-
-@router.get("/notifications/{notification_id}")
-def get_notification(notification_id: int, request: Request, _: User = Depends(need_page("notifications")),
-                     conn: psycopg.Connection = Depends(db)):
-    return views.notification_detail(conn, _instance(request), notification_id)
-
-
-@router.post("/notifications/{notification_id}/{action}")
-def mark_notification(notification_id: int, action: str, request: Request, user: User = Depends(need_page("notifications")),
-                      conn: psycopg.Connection = Depends(db)):
-    """Anyone with the Notifications page can mark one handled, or new again."""
-    if action not in ("handled", "new"):
-        raise HTTPException(404, "Not found.")
-    return views.set_notification_status(conn, _instance(request), notification_id, action == "handled", user.email)
+    """Small numbers for the menu: open alerts, actions waiting and new event types, only for what the person may open."""
+    return views.menu_counts(conn, request.app.state.instance, user.can_open("alerts"), user.can_open("actions"),
+                             user.sees_settings())
 
 
 @router.post("/ask")
@@ -94,45 +73,64 @@ def post_ask(body: AskBody, request: Request, user: User = Depends(need_page("da
         raise HTTPException(400, str(exc)) from None
 
 
-@router.get("/incidents")
-def get_incidents(request: Request, tab: str = "all", status: str = "open", q: str = "", resolved: bool = False,
-                  page: int = 1, type: str = "", device: str = "",
-                  _: User = Depends(need_page("incidents")), conn: psycopg.Connection = Depends(db)):
-    return views.incidents_list(conn, _instance(request), tab, status, q.strip()[:100], resolved, page,
-                                type.strip()[:300], device.strip()[:200])
+@router.get("/alerts")
+def get_alerts(request: Request, status: str = "open", q: str = "", resolved: bool = False,
+               page: int = 1, type: str = "", device: str = "",
+               _: User = Depends(need_page("alerts")), conn: psycopg.Connection = Depends(db)):
+    return views.alerts_list(conn, _instance(request), status, q.strip()[:100], resolved, page,
+                             type.strip()[:300], device.strip()[:200])
 
 
-@router.get("/incidents/{incident_id}")
-def get_incident(incident_id: int, request: Request, _: User = Depends(need_page("incidents")),
-                 conn: psycopg.Connection = Depends(db)):
-    return views.incident_detail(conn, _instance(request), incident_id)
+@router.get("/alerts/{alert_id}")
+def get_alert(alert_id: int, request: Request, _: User = Depends(need_page("alerts")),
+              conn: psycopg.Connection = Depends(db)):
+    out = views.alert_detail(conn, _instance(request), alert_id)
+    out["ignore"] = event_types.ignore_counts(conn, _instance(request), out)
+    return out
 
 
-@router.post("/incidents/{incident_id}/close")
-def close_incident(incident_id: int, body: CloseBody, request: Request,
-                   user: User = Depends(need_ability("close_incidents")), conn: psycopg.Connection = Depends(db)):
-    if not user.can_open("incidents"):
+class IgnoreBody(BaseModel):
+    everywhere: bool
+    close_open: bool = False
+
+
+@router.post("/alerts/{alert_id}/ignore")
+def ignore_alert_type(alert_id: int, body: IgnoreBody, request: Request, user: User = Depends(need_page("alerts")),
+                      conn: psycopg.Connection = Depends(db)):
+    """"Always ignore": everywhere needs Settings -> Event types; on this device only needs Close alerts."""
+    if not user.can("settings_event_types" if body.everywhere else "close_alerts"):
+        raise HTTPException(403, "You are not allowed to do this." if not body.everywhere else
+                            "Ignoring a type everywhere needs the Event types settings ability.")
+    if body.close_open and not user.can("close_alerts"):
+        raise HTTPException(403, "Closing alerts needs the Close alerts ability.")
+    return event_types.ignore(conn, _instance(request), alert_id, body.everywhere, body.close_open, user.email)
+
+
+@router.post("/alerts/{alert_id}/close")
+def close_alert(alert_id: int, body: CloseBody, request: Request,
+                   user: User = Depends(need_ability("close_alerts")), conn: psycopg.Connection = Depends(db)):
+    if not user.can_open("alerts"):
         raise HTTPException(403, "You do not have access to this page.")
-    return views.set_incident_status(conn, _instance(request), incident_id, True, user.email, body.note)
+    return views.set_alert_status(conn, _instance(request), alert_id, True, user.email, body.note)
 
 
-@router.post("/incidents/{incident_id}/reopen")
-def reopen_incident(incident_id: int, request: Request, user: User = Depends(need_ability("close_incidents")),
+@router.post("/alerts/{alert_id}/reopen")
+def reopen_alert(alert_id: int, request: Request, user: User = Depends(need_ability("close_alerts")),
                     conn: psycopg.Connection = Depends(db)):
-    if not user.can_open("incidents"):
+    if not user.can_open("alerts"):
         raise HTTPException(403, "You do not have access to this page.")
-    return views.set_incident_status(conn, _instance(request), incident_id, False, user.email)
+    return views.set_alert_status(conn, _instance(request), alert_id, False, user.email)
 
 
-@router.post("/incidents/{incident_id}/resolve/{suggestion_id}/{decision}")
-def decide_resolve(incident_id: int, suggestion_id: int, decision: str, request: Request,
-                   user: User = Depends(need_ability("close_incidents")), conn: psycopg.Connection = Depends(db)):
-    """The agent thinks this incident is resolved: accept (close it) or dismiss."""
-    if not user.can_open("incidents"):
+@router.post("/alerts/{alert_id}/resolve/{suggestion_id}/{decision}")
+def decide_resolve(alert_id: int, suggestion_id: int, decision: str, request: Request,
+                   user: User = Depends(need_ability("close_alerts")), conn: psycopg.Connection = Depends(db)):
+    """The agent thinks this alert is resolved: accept (close it) or dismiss."""
+    if not user.can_open("alerts"):
         raise HTTPException(403, "You do not have access to this page.")
     if decision not in ("accept", "dismiss"):
         raise HTTPException(404, "Not found.")
-    return views.decide_resolve(conn, _instance(request), incident_id, suggestion_id, decision == "accept", user.email)
+    return views.decide_resolve(conn, _instance(request), alert_id, suggestion_id, decision == "accept", user.email)
 
 
 def _memory_user(user: User) -> None:

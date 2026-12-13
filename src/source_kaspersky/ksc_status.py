@@ -25,7 +25,7 @@ REASONS = {
     14: "The last search for Windows updates was too long ago",
     15: "The encryption status is not as required",
     16: "Mobile device settings break the security policy",
-    17: "There are unhandled incidents",
+    17: "There are unhandled alerts",
     18: "The status was set by the Kaspersky app on the device",
     19: "Low disk space, or synchronisation errors",
 }

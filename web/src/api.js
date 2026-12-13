@@ -31,8 +31,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 // The menu, in two groups. `key` is also the page name used for access.
 export const MENU = [
   { key: 'dashboard', label: 'Overview', path: '/dashboard', icon: 'dashboard', group: 'Monitor' },
-  { key: 'incidents', label: 'Incidents', path: '/incidents', icon: 'incidents', group: 'Monitor' },
-  { key: 'notifications', label: 'Notifications', path: '/notifications', icon: 'bell', group: 'Monitor' },
+  { key: 'alerts', label: 'Alerts', path: '/alerts', icon: 'alerts', group: 'Monitor' },
   { key: 'devices', label: 'Devices', path: '/devices', icon: 'devices', group: 'Monitor' },
   { key: 'actions', label: 'Actions', path: '/actions', icon: 'actions', group: 'Respond' },
   { key: 'changelog', label: 'Change log', path: '/changelog', icon: 'changelog', group: 'Respond' },
@@ -44,6 +43,7 @@ export const ABILITY_GROUPS = [
   { title: 'Settings', items: [
     ['view_settings', 'View settings'],
     ['settings_collection', 'Change collection'],
+    ['settings_event_types', 'Change event types'],
     ['settings_health', 'Change health checks'],
     ['settings_agent', 'Change agent'],
     ['settings_actions', 'Change actions'],
@@ -52,7 +52,7 @@ export const ABILITY_GROUPS = [
   { title: 'Work', items: [
     ['request_actions', 'Request actions'],
     ['approve_actions', 'Approve actions'],
-    ['close_incidents', 'Close incidents'],
+    ['close_alerts', 'Close alerts'],
     ['device_memory', 'Edit device memory'],
     ['incident_emails', 'Get emails'],
   ] },
@@ -60,7 +60,7 @@ export const ABILITY_GROUPS = [
 export const ABILITY_LABELS = Object.fromEntries(ABILITY_GROUPS.flatMap((g) => g.items));
 
 // Settings sections and the ability that changes each one (same as SETTINGS_ABILITIES on the server).
-export const SECTION_ABILITY = { collection: 'settings_collection', health: 'settings_health', agent: 'settings_agent', actions: 'settings_actions', emails: 'settings_notifications' };
+export const SECTION_ABILITY = { collection: 'settings_collection', 'event-types': 'settings_event_types', health: 'settings_health', agent: 'settings_agent', actions: 'settings_actions', emails: 'settings_notifications' };
 export const hasAbility = (user, ability) => Boolean(user?.is_admin || user?.abilities.includes(ability));
 export const seesSettings = (user) => Boolean(user?.is_admin || user?.abilities.some((a) => a === 'view_settings' || a.startsWith('settings_')));
 
@@ -75,10 +75,9 @@ export function when(iso) {
   return new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-// Short keys shown in lists: INC-23, ACT-4.
-export const incKey = (id) => `INC-${id}`;
+// Short keys shown in lists: ALR-23, ACT-4.
+export const alrKey = (id) => `ALR-${id}`;
 export const actKey = (id) => `ACT-${id}`;
-export const ntfKey = (id) => `NTF-${id}`;
 
 // The menu's numbers update right after a change (not only every minute).
 export const refreshCounts = () => window.dispatchEvent(new Event('soc-lens:counts'));
@@ -87,12 +86,6 @@ export const KASPERSKY_SEV = { 1: 'Info', 2: 'Warning', 3: 'Error', 4: 'Critical
 // Colours are theme tokens (styles.css), so they follow light and dark mode.
 export const KASPERSKY_COLOR = { 1: 'var(--info)', 2: 'var(--warn)', 3: 'var(--err)', 4: 'var(--crit)' };
 export const AGENT_COLOR = { 1: 'var(--accent)', 2: 'var(--warn)', 3: 'var(--err)', 4: 'var(--crit)' };
-// Where an incident came from.
-export const TAB_INFO = {
-  kaspersky: { label: 'Kaspersky alert', plural: 'Kaspersky', note: 'Raised by Kaspersky itself', color: 'var(--src-kaspersky)', icon: 'shield' },
-  rules: { label: 'soc-lens rule', plural: 'Rules', note: 'Matched by soc-lens rules', color: 'var(--src-rules)', icon: 'rules' },
-  agent: { label: 'Agent finding', plural: 'Agent', note: 'Found by the old agent sweep (removed 12/10)', color: 'var(--src-agent)', icon: 'spark' },
-};
 export const ACTION_LABEL = {
   none: 'No action needed', full_scan: 'Run a full scan', update_databases: 'Update the databases',
   contact_user: 'Contact the user', check_with_it: 'Check with IT',

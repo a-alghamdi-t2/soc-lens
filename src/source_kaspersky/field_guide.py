@@ -14,7 +14,7 @@ JSON_KEYS = """Event fields (one JSON object per event):
 - "task": the Kaspersky task involved (a scan, an update, an installation...). "threat_name": the detected threat. "object": the file or other object involved. "sha256"/"md5": the file's fingerprints (the same hash means the same file, wherever it appears). "user": the Windows account involved.
 - "reported_by": another device (usually the KSC server) sent this event about this device.
 - "ip"/"version": shown only when they differed from the device's current values at the time.
-- "in_incident": the event already belongs to that incident and is judged in that incident's own review.
+- "in_alert": the event already belongs to that alert and is judged in that alert's own review.
 - "from_soc_lens": the event comes from a task soc-lens itself started in KSC after a person approved it (a scan, a database update or any other soc-lens task), including KSC's own notes about creating, running or deleting that task. Such events are not suspicious in themselves; their outcome still counts (what a scan found, a task that failed).
 - "details": Kaspersky's own text split into fields (labels below). "text": Kaspersky's text as it is."""
 

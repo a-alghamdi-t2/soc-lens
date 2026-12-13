@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from soc_core.agent_settings import AgentSettings
-from soc_core.incidents import group_new_events
+from soc_core.alerts import group_new_events
 from soc_core.llm import ChatResponse, ScriptedModel, ToolCall
 from source_kaspersky.agent_tools import ToolEnv, run_tool
 from source_kaspersky.chat import CHAT_TOOLS, chat_prompt, chat_turn
@@ -18,7 +18,7 @@ from source_kaspersky.rules import KasperskyRules
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
 NOW = datetime(2026, 11, 26, 13, 0, tzinfo=timezone.utc)
-TABLES = ["events", "devices", "incidents", "incident_events", "agent_runs", "verdicts",
+TABLES = ["events", "devices", "alerts", "alert_events", "agent_runs", "verdicts",
           "tool_calls", "device_facts", "settings"]
 
 
@@ -57,24 +57,24 @@ def test_search_events_across_devices(env):
     assert "Events: 0 found" in call(env, "search_events", event_type="GNRL_EV_VIRUS_FOUND", device="KSC-SRV")
 
 
-def test_incidents_list_and_one_in_full(env):
-    text = call(env, "list_incidents")
-    assert "Incidents: 6 found" in text and "agent severity: not reviewed yet" in text
-    assert "Incidents: 3 found" in call(env, "list_incidents", rule="threat")
-    assert "Incidents: 0 found" in call(env, "list_incidents", reviewed="yes")
-    threat = env.conn.execute("SELECT id FROM incidents WHERE rule_id = 'threat' ORDER BY id LIMIT 1").fetchone()[0]
-    full = call(env, "get_incident", incident_id=threat)
-    assert f"Incident #{threat}: EICAR-Test-File on LAB-PC01" in full and "Not reviewed by the agent yet." in full
+def test_alerts_list_and_one_in_full(env):
+    text = call(env, "list_alerts")
+    assert "Alerts: 6 found" in text and "agent severity: not reviewed yet" in text
+    assert "Alerts: 1 found" in call(env, "list_alerts", rule="threat")  # the same file 3 times: one alert
+    assert "Alerts: 0 found" in call(env, "list_alerts", reviewed="yes")
+    threat = env.conn.execute("SELECT id FROM alerts WHERE rule_id = 'threat' ORDER BY id LIMIT 1").fetchone()[0]
+    full = call(env, "get_alert", alert_id=threat)
+    assert f"Alert #{threat}: EICAR-Test-File on LAB-PC01" in full and "Not reviewed by the agent yet." in full
     assert "<events>" in full
-    text, ok = run_tool(env, "get_incident", {"incident_id": 999}, CHAT_TOOLS)
-    assert not ok and "No incident 999" in text
+    text, ok = run_tool(env, "get_alert", {"alert_id": 999}, CHAT_TOOLS)
+    assert not ok and "No alert 999" in text
 
 
 def test_health_summary(env):
     assert "list_sweeps" not in CHAT_TOOLS  # went with the sweeps (12/10)
     summary = call(env, "get_health_summary")
     assert "Devices: 2" in summary and "Kaspersky app installed: 1 failing (KSC-SRV)" in summary
-    assert "Open incidents: 6 | not reviewed by the agent: 6" in summary
+    assert "Open alerts: 6 | not reviewed by the agent: 6" in summary
 
 
 def test_agent_tools_are_there_too(env):
@@ -84,16 +84,16 @@ def test_agent_tools_are_there_too(env):
 def test_a_chat_turn_uses_tools_and_writes_nothing(env):
     before = counts(env.conn)
     model = ScriptedModel([
-        ChatResponse(None, [ToolCall("c1", "list_incidents", json.dumps({"rule": "threat"}))], 500, 30),
-        ChatResponse("There are 3 open threat incidents, all EICAR on LAB-PC01.", prompt_tokens=900, completion_tokens=40),
+        ChatResponse(None, [ToolCall("c1", "list_alerts", json.dumps({"rule": "threat"}))], 500, 30),
+        ChatResponse("There is 1 open threat alert, EICAR on LAB-PC01.", prompt_tokens=900, completion_tokens=40),
     ])
     history = []
-    reply = chat_turn(env.conn, model, "lab", history, "How many threat incidents are open?", AgentSettings(), NOW)
-    assert reply.text.startswith("There are 3") and reply.tool_calls == [("list_incidents", {"rule": "threat"}, True)]
+    reply = chat_turn(env.conn, model, "lab", history, "How many threat alerts are open?", AgentSettings(), NOW)
+    assert reply.text.startswith("There is 1") and reply.tool_calls == [("list_alerts", {"rule": "threat"}, True)]
     assert (reply.prompt_tokens, reply.completion_tokens) == (1400, 70)
     assert history[0]["role"] == "system" and "You can only read" in history[0]["content"]
     assert "2026-11-26 16:00 (Asia/Riyadh)" in history[0]["content"]
-    assert "Incidents: 3 found" in model.requests[1]["messages"][-1]["content"]
+    assert "Alerts: 1 found" in model.requests[1]["messages"][-1]["content"]
     assert counts(env.conn) == before
     # the conversation continues with its history
     model.responses.append(ChatResponse("Yes, all removed.", prompt_tokens=1000, completion_tokens=10))
@@ -124,8 +124,8 @@ def test_small_talk_and_the_rules_are_in_the_instructions():
     text = chat_prompt(AgentSettings(), NOW)
     for line in ("Greetings, thanks and small talk need no tools", "write its number and whose it is",
                  "never more (\"all events\") than you searched", "check its dates and whether later events show it was resolved",
-                 "Causes come before their effects", "Write incidents as INC-12 and events as \"event 2638\"",
-                 "an analyst does that on the Actions or Incidents page",
+                 "Causes come before their effects", "Write alerts as ALR-12 and events as \"event 2638\"",
+                 "an analyst does that on the Actions or Alerts page",
                  # 12/06 test round
                  "always need a fresh look at the latest events", "never \"the cause\" or \"the root cause\"",
                  "Never name your tools", "no HTML (no <br>)", "decline in one short sentence",
@@ -135,18 +135,18 @@ def test_small_talk_and_the_rules_are_in_the_instructions():
 
 
 def test_made_up_numbers_get_one_repair(env):
-    """The answer names an event and an incident the tools never returned: the model is asked once to fix it."""
-    listed = call(env, "list_incidents", rule="threat")
+    """The answer names an event and an alert the tools never returned: the model is asked once to fix it."""
+    listed = call(env, "list_alerts", rule="threat")
     real = int(listed.split("#", 1)[1].split()[0])
     model = ScriptedModel([
-        ChatResponse(None, [ToolCall("c1", "list_incidents", json.dumps({"rule": "threat"}))]),
-        ChatResponse(f"See #{real}, INC-9999 and event 987654."),
-        ChatResponse(f"See INC-{real}."),
+        ChatResponse(None, [ToolCall("c1", "list_alerts", json.dumps({"rule": "threat"}))]),
+        ChatResponse(f"See #{real}, ALR-9999 and event 987654."),
+        ChatResponse(f"See ALR-{real}."),
     ])
     reply = chat_turn(env.conn, model, "lab", [], "Threats?", AgentSettings(), NOW)
     asked = model.requests[2]["messages"][-1]["content"]
-    assert "INC-9999, event 987654 did not come back from your tools" in asked and f"INC-{real}" not in asked
-    assert reply.text == f"See INC-{real}." and reply.unchecked == []
+    assert "ALR-9999, event 987654 did not come back from your tools" in asked and f"ALR-{real}" not in asked
+    assert reply.text == f"See ALR-{real}." and reply.unchecked == []
 
 
 def test_still_wrong_after_the_repair_is_shown_with_a_note(env):

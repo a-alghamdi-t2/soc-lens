@@ -9,7 +9,7 @@ soc-lens only chooses the devices.
 Life of an action: pending -> approved -> in_progress -> done (or rejected / failed). "in_progress" means the
 KSC task exists and is being followed; each device has its own state ("not started yet", "running",
 "finished", "failed", ...).
-- **Requested** by an analyst on the Actions page, or **suggested by the agent** (an incident review
+- **Requested** by an analyst on the Actions page, or **suggested by the agent** (an alert review
   that recommends a template the agent may suggest becomes a pending request). An open request of the
   same template for the same device isn't repeated.
 - **Approved** by a person (the requester may approve; Decided 11/30). The collector then copies the
@@ -145,7 +145,7 @@ def set_template(conn, instance: str, task_id: str, agent_can_suggest: bool, whe
 
 def request_action(conn: psycopg.Connection, instance: str, template_id: str, devices: list[tuple[str, str]],
                    reason: str, requested_by: str, agent_run_id: int | None = None,
-                   incident_id: int | None = None) -> int | None:
+                   alert_id: int | None = None) -> int | None:
     """A pending request to run a template on these devices. Devices that already have an open request of
     this template are left out; None if none is left."""
     t = template(conn, instance, template_id)
@@ -162,10 +162,10 @@ def request_action(conn: psycopg.Connection, instance: str, template_id: str, de
         return None
     return conn.execute(
         "INSERT INTO actions (source, source_instance, template_task_id, template_name, device_ids, device_names, "
-        "reason, requested_by, agent_run_id, incident_id) "
+        "reason, requested_by, agent_run_id, alert_id) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
         (SOURCE, instance, t["task_id"], t["name"], [i for i, _ in devices], [n for _, n in devices], reason.strip(),
-         requested_by.strip(), agent_run_id, incident_id)).fetchone()[0]
+         requested_by.strip(), agent_run_id, alert_id)).fetchone()[0]
 
 
 def _decide(conn, action_id: int, by: str, status: str, note: str | None) -> None:

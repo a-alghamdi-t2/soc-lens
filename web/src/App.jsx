@@ -9,14 +9,13 @@ import ChangeLog from './pages/ChangeLog.jsx';
 import Database from './pages/Database.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Devices from './pages/Devices.jsx';
-import Incidents from './pages/Incidents.jsx';
-import Notifications from './pages/Notifications.jsx';
+import Alerts from './pages/Alerts.jsx';
 import Placeholder, { NoAccess } from './pages/Placeholder.jsx';
 import SetPassword from './pages/SetPassword.jsx';
 import Settings from './pages/Settings.jsx';
 import SignIn from './pages/SignIn.jsx';
 
-const PAGES = { dashboard: Dashboard, incidents: Incidents, notifications: Notifications, devices: Devices, actions: Actions, changelog: ChangeLog, database: Database };
+const PAGES = { dashboard: Dashboard, alerts: Alerts, devices: Devices, actions: Actions, changelog: ChangeLog, database: Database };
 
 function RequireUser({ children }) {
   const { user } = useAuth();

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { actKey, ago, api, hasAbility, incKey, refreshCounts, when } from '../api.js';
+import { actKey, ago, api, hasAbility, alrKey, refreshCounts, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
@@ -163,7 +163,7 @@ function ActionCard({ a, canApprove, onChanged }) {
           <p className="quote">{a.reason}</p>
           <div className="action-meta">
             <span><span className="k">Asked by</span>{a.requested_by === 'agent' ? 'The agent' : a.requested_by}, {ago(a.requested_at)}</span>
-            {a.incident_id && <span><span className="k">Incident</span><Link className="link accent" to={`/incidents?status=all&id=${a.incident_id}`}>{incKey(a.incident_id)}</Link></span>}
+            {a.alert_id && <span><span className="k">Alert</span><Link className="link accent" to={`/alerts?status=all&id=${a.alert_id}`}>{alrKey(a.alert_id)}</Link></span>}
             {a.decided_by && <span><span className="k">{a.status === 'rejected' ? 'Rejected by' : 'Approved by'}</span>{a.decided_by}, {when(a.decided_at)}</span>}
             {a.decision_note && <span><span className="k">Note</span>{a.decision_note}</span>}
             {st.note && <span><span className="k">Next</span>{st.note}</span>}
@@ -222,7 +222,7 @@ export default function Actions() {
   const canEdit = hasAbility(user, 'settings_actions');
   const canRequest = hasAbility(user, 'request_actions');
   useEffect(() => { if (params.get('new') === '1') setCreating(true); }, [params]);
-  useEffect(() => { // a link from an incident: show that action
+  useEffect(() => { // a link from an alert: show that action
     if (data && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'center' });
   }, [data]);
 

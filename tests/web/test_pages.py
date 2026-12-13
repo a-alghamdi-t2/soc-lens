@@ -10,28 +10,27 @@ def test_dashboard_numbers(db_url, data):
     with connect(db_url) as conn:
         d = views.dashboard(conn, INSTANCE, NOON)
     assert d["devices"] == {"total": 2, "critical": 2, "failing": 2, "not_reporting": 0, "avg_health": d["devices"]["avg_health"]}
-    assert d["incidents"]["open"] == 2
-    assert d["incidents"]["by_entry"] == {"rules": 1, "kaspersky": 1, "agent": 0}
-    assert d["incidents"]["by_vendor"]["4"] == 2 and d["incidents"]["by_agent"]["3"] == 2
+    assert d["alerts"]["open"] == 2
+    assert d["alerts"]["by_vendor"]["4"] == 2 and d["alerts"]["by_agent"]["3"] == 2
     assert d["actions_pending"] == 1
     # "Agent today" (12/10): the review 30 minutes ago counts; the one 14 hours ago was yesterday (NOON is midday)
     assert d["agent_today"] == {"reviews": 1, "failed": 0, "looks_resolved": 1, "memory_waiting": 1,
-                                "memory_devices": 1, "open_incidents": 2}
+                                "memory_devices": 1, "open_alerts": 2}
     assert "sweeps_today" not in d and "findings" not in d
     assert len(d["events_week"]["days"]) == 7 and 20 <= d["events_week"]["total"] <= 30
     assert sum(map(sum, d["heat"]["counts"])) == d["events_week"]["total"]
     assert [c["label"] for c in d["checks"]][0] == "Kaspersky app installed"
 
 
-def test_incident_tabs_detail_and_search(site):
+def test_alert_tabs_detail_and_search(site):
     app, admin, ids = site
-    body = admin.get("/api/incidents").json()
-    assert body["counts"] == {"rules": 1, "kaspersky": 1, "agent": 0, "resolved": 1} and len(body["items"]) == 2
-    assert [i["id"] for i in admin.get("/api/incidents?status=closed").json()["items"]] == [ids["closed"]]
-    assert [i["id"] for i in admin.get("/api/incidents?q=EICAR").json()["items"]] == [ids["threat"]]
-    for key in (f"INC-{ids['threat']}", f"inc{ids['threat']}", f"#{ids['threat']}"):  # the keys the pages show
-        assert [i["id"] for i in admin.get(f"/api/incidents?q={key.replace('#', '%23')}").json()["items"]] == [ids["threat"]]
-    d = admin.get(f"/api/incidents/{ids['threat']}").json()
+    body = admin.get("/api/alerts").json()
+    assert body["counts"] == {"resolved": 1} and len(body["items"]) == 2
+    assert [i["id"] for i in admin.get("/api/alerts?status=closed").json()["items"]] == [ids["closed"]]
+    assert [i["id"] for i in admin.get("/api/alerts?q=EICAR").json()["items"]] == [ids["threat"]]
+    for key in (f"ALR-{ids['threat']}", f"alr{ids['threat']}", f"#{ids['threat']}"):  # the keys the pages show
+        assert [i["id"] for i in admin.get(f"/api/alerts?q={key.replace('#', '%23')}").json()["items"]] == [ids["threat"]]
+    d = admin.get(f"/api/alerts/{ids['threat']}").json()
     assert d["vendor_severity"] == 4 and d["agent_severity"] == 3 and len(d["events"]) == 2
     assert d["verdicts"][0]["recommended_action"] == "soc-lens: Full scan" and d["actions"][0]["status"] == "pending"
     assert d["actions"][0]["template_name"] == "soc-lens: Full scan"
@@ -41,23 +40,23 @@ def test_incident_tabs_detail_and_search(site):
 def test_closing_needs_the_ability_and_is_logged(site, db_url):
     app, admin, ids = site
     analyst = analyst_for(app, admin)
-    assert analyst.get("/api/incidents").status_code == 200
-    assert analyst.post(f"/api/incidents/{ids['threat']}/close", json={"note": "x"}).status_code == 403
-    r = admin.post(f"/api/incidents/{ids['threat']}/close", json={"note": "Test file, expected in the lab"})
+    assert analyst.get("/api/alerts").status_code == 200
+    assert analyst.post(f"/api/alerts/{ids['threat']}/close", json={"note": "x"}).status_code == 403
+    r = admin.post(f"/api/alerts/{ids['threat']}/close", json={"note": "Test file, expected in the lab"})
     assert r.json()["status"] == "closed" and r.json()["closed_by"] == ADMIN
-    assert admin.post(f"/api/incidents/{ids['threat']}/close", json={}).status_code == 400
-    assert admin.post(f"/api/incidents/{ids['threat']}/reopen").json()["status"] == "open"
+    assert admin.post(f"/api/alerts/{ids['threat']}/close", json={}).status_code == 400
+    assert admin.post(f"/api/alerts/{ids['threat']}/reopen").json()["status"] == "open"
     with connect(db_url) as conn:
-        assert conn.execute("SELECT count(*) FROM settings_changes WHERE key = %s", (f"incident:{ids['threat']}",)).fetchone()[0] == 2
+        assert conn.execute("SELECT count(*) FROM settings_changes WHERE key = %s", (f"alert:{ids['threat']}",)).fetchone()[0] == 2
 
 
 def test_pages_are_checked(site):
     app, admin, ids = site
-    analyst = analyst_for(app, admin)  # dashboard and incidents only
+    analyst = analyst_for(app, admin)  # dashboard and alerts only
     assert analyst.get("/api/dashboard").status_code == 200
     assert analyst.get("/api/sweeps").status_code == 404  # sweeps were removed (12/10)
     assert analyst.get("/api/devices").status_code == 403
-    assert client_for(app).get("/api/incidents").status_code == 401
+    assert client_for(app).get("/api/alerts").status_code == 401
 
 
 def test_devices_and_their_memory(site):
@@ -70,7 +69,7 @@ def test_devices_and_their_memory(site):
     d = admin.get(f"/api/devices/{PC}").json()
     assert d["facts"][0]["text"].startswith("Lab test machine") and "sweeps" not in d
     assert any(not c["passed"] and c["id"] == "protection_running" for c in d["checks"])
-    assert {i["id"] for i in d["incidents"]} >= {ids["threat"], ids["rule"]}
+    assert {i["id"] for i in d["alerts"]} >= {ids["threat"], ids["rule"]}
     assert admin.get("/api/devices/nope").status_code == 400
 
 
@@ -79,7 +78,7 @@ def test_ask_uses_the_chat_agent_and_keeps_the_conversation(site, model):
     model.responses += [
         ChatResponse(None, [ToolCall("c1", "get_health_summary", "{}")]),
         ChatResponse("Both devices are critical: KSC-SRV has no antivirus, LAB-PC01's protection is stopped."),
-        ChatResponse("LAB-PC01 has 2 open incidents."),
+        ChatResponse("LAB-PC01 has 2 open alerts."),
     ]
     first = admin.post("/api/ask", json={"question": "Which devices need attention?"}).json()
     assert first["answer"].startswith("Both devices") and first["tools"] == [{"name": "get_health_summary", "ok": True}]
@@ -101,36 +100,36 @@ def test_menu_counts_follow_the_pages(site):
     app, admin, ids = site
     assert admin.get("/api/me").json()["instance"] == INSTANCE
     c = admin.get("/api/counts").json()
-    assert c["incidents_open"] == 2 and c["actions_waiting"] == 1 and "last_event_saved" in c
+    assert c["alerts_open"] == 2 and c["actions_waiting"] == 1 and "last_event_saved" in c
     analyst = analyst_for(app, admin, pages=["dashboard"])
     c = analyst.get("/api/counts").json()
-    assert c["incidents_open"] is None and c["actions_waiting"] is None  # no Incidents or Actions page
+    assert c["alerts_open"] is None and c["actions_waiting"] is None  # no Alerts or Actions page
 
 
 def test_agent_thinks_resolved_close_or_dismiss(site):
     app, admin, ids = site
-    rule = admin.get(f"/api/incidents/{ids['rule']}").json()
+    rule = admin.get(f"/api/alerts/{ids['rule']}").json()
     assert rule["resolve"]["reason"] == "The next update succeeded."
-    listed = {i["id"]: i["looks_resolved"] for i in admin.get("/api/incidents").json()["items"]}
+    listed = {i["id"]: i["looks_resolved"] for i in admin.get("/api/alerts").json()["items"]}
     assert listed[ids["rule"]] is True and listed[ids["threat"]] is False
-    only = admin.get("/api/incidents?resolved=1").json()  # the "Looks resolved" filter (12/05)
+    only = admin.get("/api/alerts?resolved=1").json()  # the "Looks resolved" filter (12/05)
     assert [i["id"] for i in only["items"]] == [ids["rule"]] and only["counts"]["resolved"] == 1
-    assert admin.get("/api/incidents?status=closed&resolved=1").json()["items"] == []
-    analyst = analyst_for(app, admin, pages=["incidents"])  # can see it, can't close
-    url = f"/api/incidents/{ids['rule']}/resolve/{ids['suggestion']}"
+    assert admin.get("/api/alerts?status=closed&resolved=1").json()["items"] == []
+    analyst = analyst_for(app, admin, pages=["alerts"])  # can see it, can't close
+    url = f"/api/alerts/{ids['rule']}/resolve/{ids['suggestion']}"
     assert analyst.post(f"{url}/accept").status_code == 403
     # dismiss keeps it open; reopening later doesn't bring the suggestion back
     r = admin.post(f"{url}/dismiss").json()
     assert r["status"] == "open" and r["resolve"] is None
-    assert admin.get("/api/incidents?resolved=1").json()["counts"]["resolved"] == 0
+    assert admin.get("/api/alerts?resolved=1").json()["counts"]["resolved"] == 0
     assert admin.post(f"{url}/accept").status_code == 400  # already decided
-    log = admin.get("/api/changelog?kind=incidents").json()["items"][0]
-    assert log["key"] == f"incident:{ids['rule']}" and log["new_value"] == {"agent thinks resolved": "dismissed"}
+    log = admin.get("/api/changelog?kind=alerts").json()["items"][0]
+    assert log["key"] == f"alert:{ids['rule']}" and log["new_value"] == {"agent thinks resolved": "dismissed"}
 
 
 def test_accepting_closes_with_the_agents_reason(site):
     app, admin, ids = site
-    r = admin.post(f"/api/incidents/{ids['rule']}/resolve/{ids['suggestion']}/accept").json()
+    r = admin.post(f"/api/alerts/{ids['rule']}/resolve/{ids['suggestion']}/accept").json()
     assert r["status"] == "closed" and r["close_note"] == "Resolved, as the agent found: The next update succeeded."
     assert r["resolve"] is None
 
@@ -178,26 +177,55 @@ def test_people_edit_lock_and_delete_facts(site):
 
 
 
-def test_notifications_page(site):
+def test_alert_type_dashboard_and_filters(site):
     app, admin, ids = site
-    listed = admin.get("/api/notifications").json()
-    assert [n["id"] for n in listed["items"]] == [ids["notification"]] and listed["counts"] == {"new": 1, "handled": 0}
-    assert admin.get("/api/counts").json()["notifications_new"] == 1
-    assert [n["id"] for n in admin.get(f"/api/notifications?status=all&q=NTF-{ids['notification']}").json()["items"]] == [ids["notification"]]
-    one = admin.get(f"/api/notifications/{ids['notification']}").json()
-    assert one["title"].startswith("Update failed on LAB-PC01") and len(one["events"]) == 2
-    # anyone with the page can mark it handled, and back
-    analyst = analyst_for(app, admin, pages=["notifications"])
-    r = analyst.post(f"/api/notifications/{ids['notification']}/handled").json()
-    assert r["status"] == "handled" and r["handled_by"] == "analyst@example.com"
-    assert admin.get("/api/notifications").json()["items"] == []  # "new" is the default view
-    assert admin.post(f"/api/notifications/{ids['notification']}/new").json()["status"] == "new"
-    log = [c["new_value"] for c in admin.get("/api/changelog?kind=notifications").json()["items"]]
-    assert log == [{"status": "new"}, {"status": "handled"}]
-    # without the page: no list, no count
-    other = analyst_for(app, admin, pages=["incidents"], email="other@example.com")
-    assert other.get("/api/notifications").status_code == 403
-    assert other.get("/api/counts").json()["notifications_new"] is None
+    body = admin.get("/api/alerts").json()
+    assert {t["key"]: (t["alerts"], t["events"], t["threat"]) for t in body["types"]} == {
+        "GNRL_EV_VIRUS_FOUND|Object detected": (1, 2, True), "000003fa|Update failed": (1, 2, False)}
+    assert [i["id"] for i in admin.get("/api/alerts?type=000003fa%7CUpdate%20failed").json()["items"]] == [ids["rule"]]
+    assert [i["id"] for i in admin.get(f"/api/alerts?status=all&type=000003fa%7CUpdate%20failed&device={SRV}").json()["items"]] \
+        == [ids["closed"]]
+    assert [i["id"] for i in admin.get("/api/alerts?resolved=true").json()["items"]] == [ids["rule"]]
+    assert admin.get("/api/notifications").status_code == 404  # Notifications joined Alerts (12/13)
+    assert admin.get("/api/counts").json()["new_types"] == 1
+
+
+def test_event_types_settings(site):
+    app, admin, ids = site
+    body = admin.get("/api/settings/event-types").json()
+    assert (body["new"], body["shown"], body["sent"]) == (1, 2, 2)
+    assert body["items"][0]["type_key"] == "000003fa|Update failed" and not body["items"][0]["seen"]  # New first
+    # Send needs Show: Send on turns Show on, Show off turns Send off
+    r = admin.post("/api/settings/event-types", json={"key": "KLPRCI_TaskState|Task state changed", "send": True}).json()
+    assert (r["show_alert"], r["send_agent"]) == (True, True)
+    r = admin.post("/api/settings/event-types", json={"key": "KLPRCI_TaskState|Task state changed", "show": False}).json()
+    assert (r["show_alert"], r["send_agent"]) == (False, False)
+    assert admin.post("/api/settings/event-types", json={"key": "000003fa|Update failed", "seen": True}).json()["seen"]
+    assert admin.get("/api/counts").json()["new_types"] == 0
+    log = [c["new_value"] for c in admin.get("/api/changelog?kind=event_types").json()["items"]]
+    assert [(x["show"], x["send"]) for x in log] == [(False, False), (True, True)]  # Seen alone is not logged
+    viewer = analyst_for(app, admin, abilities=["view_settings"])
+    assert viewer.get("/api/settings/event-types").status_code == 200
+    assert viewer.post("/api/settings/event-types", json={"key": "000003fa|Update failed", "show": False}).status_code == 403
+
+
+def test_always_ignore(site, db_url):
+    app, admin, ids = site
+    pop = admin.get(f"/api/alerts/{ids['rule']}").json()["ignore"]
+    assert pop == {"open_everywhere": 1, "open_on_device": 1, "one_device": True, "shown": True, "ignored_on_device": False}
+    # on this device only: needs Close alerts, and closes its open alerts when asked
+    analyst = analyst_for(app, admin)
+    assert analyst.post(f"/api/alerts/{ids['rule']}/ignore", json={"everywhere": False}).status_code == 403
+    assert admin.post(f"/api/alerts/{ids['rule']}/ignore", json={"everywhere": False, "close_open": True}).json() == {"closed": 1}
+    d = admin.get(f"/api/alerts/{ids['rule']}").json()
+    assert d["status"] == "closed" and d["close_note"] == "Always ignored (on this device)" and d["ignore"]["ignored_on_device"]
+    t = next(x for x in admin.get("/api/settings/event-types").json()["items"] if x["type_key"] == "000003fa|Update failed")
+    assert t["show_alert"] and [i["device_name"] for i in t["ignored_on"]] == ["LAB-PC01"]
+    assert admin.post("/api/settings/event-types/unignore", json={"key": t["type_key"], "device_id": PC}).json() == {"ok": True}
+    # everywhere: the type's Show goes off; open alerts stay unless asked
+    assert admin.post(f"/api/alerts/{ids['threat']}/ignore", json={"everywhere": True}).json() == {"closed": 0}
+    t = next(x for x in admin.get("/api/settings/event-types").json()["items"] if x["type_key"].startswith("GNRL_EV_VIRUS"))
+    assert (t["show_alert"], t["send_agent"], t["open_alerts"]) == (False, False, 1)
 
 
 def test_devices_page_numbers(site):

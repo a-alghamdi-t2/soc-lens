@@ -1,7 +1,7 @@
 """Actions, settings and the change log in the web app (step 8c).
 
 Actions: people request a template (a KSC task, 12/03) for devices; someone with "Approve actions" approves or
-rejects it, on the Actions page or where the agent suggested it (an incident). Starting it in KSC
+rejects it, on the Actions page or where the agent suggested it (an alert). Starting it in KSC
 stays with the collector loop (--actions), as in step 7. The template prefix and what the agent may suggest
 are settings.
 Settings: the health checks, the agent and the action runner, each checked by its own model before saving.
@@ -28,7 +28,7 @@ from .users import UserError, log_change
 from .views import _jsonable
 
 ACTION_COLS = ("id, template_task_id, template_name, device_ids, device_names, reason, requested_by, requested_at, "
-               "agent_run_id, incident_id, status, decided_by, decided_at, decision_note, started_at, "
+               "agent_run_id, alert_id, status, decided_by, decided_at, decision_note, started_at, "
                "finished_at, results, error, task_deleted_at")
 GROUPS = {
     "waiting": ("pending",),
@@ -186,9 +186,10 @@ def save(conn, key: str, value: dict[str, Any], by: str, now=None) -> dict[str, 
 
 # ---------- change log ----------
 
-KINDS = {"settings": "key NOT LIKE '%%:%%' AND key <> 'action_prefix'", "users": "key LIKE 'user:%%'", "incidents": "key LIKE 'incident:%%'",
+KINDS = {"settings": "key NOT LIKE '%%:%%' AND key <> 'action_prefix'", "users": "key LIKE 'user:%%'", "alerts": "(key LIKE 'alert:%%' OR key LIKE 'incident:%%')",
          "actions": "(key LIKE 'action:%%' OR key LIKE 'template:%%' OR key = 'action_prefix')", "devices": "key LIKE 'device:%%'",
-         "notifications": "key LIKE 'notification:%%'", "database": "key LIKE 'database:%%'"}
+         "event_types": "key LIKE 'event\\_type:%%'",
+         "notifications": "key LIKE 'notification:%%'", "database": "key LIKE 'database:%%'"}  # notifications: before 12/13
 
 
 def changelog(conn: psycopg.Connection, kind: str = "all", before_id: int | None = None, q: str = "",
