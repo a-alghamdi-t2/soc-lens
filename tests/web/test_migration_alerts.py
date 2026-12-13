@@ -49,7 +49,7 @@ def test_0005_keeps_events_memory_actions_and_people():
                   "('a@x', 'x', '{dashboard,incidents,notifications}', '{close_incidents,settings_agent}', 't'), "
                   "('b@x', 'x', '{dashboard,notifications}', '{}', 't'), ('c@x', 'x', '{devices}', '{}', 't')")
     with backend.lock():
-        backend.apply_migrations(backend.to_apply(migs))
+        backend.apply_migrations(backend.to_apply(migs.filter(lambda m: m.id < "0006")))
     with connect(URL) as c:
         assert c.execute("SELECT count(*) FROM alerts").fetchone()[0] == 0
         assert c.execute("SELECT count(*) FROM events").fetchone()[0] == 2
@@ -68,3 +68,61 @@ def test_0005_keeps_events_memory_actions_and_people():
         assert c.execute("SELECT to_regclass('incidents'), to_regclass('rule_notifications')").fetchone() == (
             "incidents", "rule_notifications")
         assert c.execute("SELECT pages FROM users WHERE email = 'a@x'").fetchone()[0] == ["dashboard", "incidents"]
+
+
+def test_0006_moves_the_email_settings_and_gives_the_new_rights():
+    if not URL:
+        pytest.skip("TEST_DATABASE_URL not set")
+    with connect(URL) as c:
+        c.autocommit = True
+        c.execute("DROP SCHEMA public CASCADE")
+        c.execute("CREATE SCHEMA public")
+    backend, migs = _backend(), read_migrations(str(MIGRATIONS))
+    with backend.lock():
+        backend.apply_migrations(backend.to_apply(migs.filter(lambda m: m.id < "0006")))
+    with connect(URL) as c:
+        c.autocommit = True
+        c.execute("INSERT INTO settings (key, value, updated_by) VALUES ('notifications', '{\"incidents_on\": true, "
+                  "\"sources\": [\"kaspersky\"], \"min_agent_severity\": 3, \"wait_for_review_minutes\": 15}', 't')")
+        c.execute("INSERT INTO users (email, password_hash, pages, abilities, created_by) VALUES "
+                  "('a@x', 'x', '{dashboard,alerts}', '{close_alerts,settings_agent}', 't'), ('b@x', 'x', '{devices}', '{}', 't')")
+    with backend.lock():
+        backend.apply_migrations(backend.to_apply(migs.filter(lambda m: m.id < "0007")))
+    with connect(URL) as c:
+        assert c.execute("SELECT value FROM settings WHERE key = 'notifications'").fetchone()[0] == {
+            "incidents_on": True, "min_level": 3}
+        users = {e: (p, a) for e, p, a in c.execute("SELECT email, pages, abilities FROM users")}
+        assert users["a@x"] == (["dashboard", "alerts", "incidents"],
+                                ["close_alerts", "settings_agent", "manage_incidents", "settings_incidents"])
+        assert users["b@x"] == (["devices"], [])
+    with backend.lock():
+        backend.rollback_migrations(backend.to_rollback(migs.filter(lambda m: m.id.startswith("0006"))))
+    with connect(URL) as c:
+        assert c.execute("SELECT to_regclass('incidents')").fetchone()[0] is None
+        assert c.execute("SELECT pages FROM users WHERE email = 'a@x'").fetchone()[0] == ["dashboard", "alerts"]
+
+
+def test_0008_gives_the_events_page_to_whoever_has_alerts():
+    if not URL:
+        pytest.skip("TEST_DATABASE_URL not set")
+    with connect(URL) as c:
+        c.autocommit = True
+        c.execute("DROP SCHEMA public CASCADE")
+        c.execute("CREATE SCHEMA public")
+    backend, migs = _backend(), read_migrations(str(MIGRATIONS))
+    with backend.lock():
+        backend.apply_migrations(backend.to_apply(migs.filter(lambda m: m.id < "0008")))
+    with connect(URL) as c:
+        c.autocommit = True
+        c.execute("INSERT INTO users (email, password_hash, pages, abilities, created_by) VALUES "
+                  "('a@x', 'x', '{dashboard,alerts}', '{}', 't'), ('b@x', 'x', '{devices}', '{}', 't')")
+    with backend.lock():
+        backend.apply_migrations(backend.to_apply(migs))
+    with connect(URL) as c:
+        pages = dict(c.execute("SELECT email, pages FROM users").fetchall())
+        assert pages == {"a@x": ["dashboard", "alerts", "events"], "b@x": ["devices"]}
+        assert c.execute("SELECT to_regclass('events_happened')").fetchone()[0] == "events_happened"
+    with backend.lock():
+        backend.rollback_migrations(backend.to_rollback(migs.filter(lambda m: m.id.startswith("0008"))))
+    with connect(URL) as c:
+        assert c.execute("SELECT pages FROM users WHERE email = 'a@x'").fetchone()[0] == ["dashboard", "alerts"]

@@ -3,7 +3,7 @@ devices, events, alerts and the agent's reviews. Read only, fixed filters, no fr
 (Decided 11/30). For now it runs in a terminal (scripts/chat.py); the UI will reuse `chat_turn`.
 
 Tools: the investigation agent's six (one device at a time) plus fleet-wide ones: search_devices,
-search_events, list_alerts, get_alert, get_health_summary. (list_sweeps went with the sweeps, 12/10.) Not yet:
+search_events, list_incidents, get_incident (batch 6), list_alerts, get_alert, get_health_summary. (list_sweeps went with the sweeps, 12/10.) Not yet:
 search_vulnerable (we don't collect vulnerability data yet).
 """
 
@@ -18,11 +18,12 @@ from psycopg.rows import dict_row
 from pydantic import Field
 
 from soc_core.agent_settings import AgentSettings
+from soc_core.incident_settings import load_incident_settings
 from soc_core.llm import ChatModel
 from source_kaspersky.citations import normalise, unchecked
 from source_kaspersky.field_guide import FIELD_GUIDE
 from source_kaspersky.agent_context import (
-    DEVICE_KEY_SQL, PROTECTION_STATES, event_select, fmt_time, alert_severities, render_events,
+    DEVICE_KEY_SQL, PROTECTION_STATES, alert_extra, event_select, fmt_time, alert_severities, render_events,
 )
 from source_kaspersky.agent_tools import (
     PAGE_SIZE, TOOLS as AGENT_TOOLS, Tool, ToolEnv, ToolError, _Args, _device, _time, run_tool, tool_schemas,
@@ -69,7 +70,7 @@ class ListAlertsArgs(_Args):
     rule: str | None = Field(None, description="threat (malware detections) or event (any other event type)")
     since: str | None = Field(None, description="Only alerts that started on or after this date/time")
     min_kaspersky_severity: int | None = Field(None, ge=1, le=4)
-    min_agent_severity: int | None = Field(None, ge=1, le=4)
+    in_incident: Literal["yes", "no", "any"] = "any"
     reviewed: Literal["yes", "no", "any"] = Field("any", description="Reviewed by the agent or not")
     page: int = Field(1, ge=1)
 
@@ -158,13 +159,13 @@ def list_alerts(env: ToolEnv, a: ListAlertsArgs) -> str:
     if a.min_kaspersky_severity:
         where.append("vendor_severity >= %s")
         params.append(a.min_kaspersky_severity)
-    if a.min_agent_severity:
-        where.append("agent_severity >= %s")
-        params.append(a.min_agent_severity)
+    if a.in_incident != "any":
+        where.append(("" if a.in_incident == "yes" else "NOT ") + "EXISTS (SELECT 1 FROM incident_alerts ia "
+                     "WHERE ia.alert_id = alerts.id)")
     if a.reviewed != "any":
-        where.append("agent_severity IS NOT NULL" if a.reviewed == "yes" else "agent_severity IS NULL")
+        where.append(("" if a.reviewed == "yes" else "NOT ") + "EXISTS (SELECT 1 FROM verdicts v WHERE v.alert_id = alerts.id)")
     with env.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT id, rule_id, type_name, status, vendor_severity, agent_severity, title, device_names, "
+        cur.execute(f"SELECT id, rule_id, type_name, status, vendor_severity, {alert_extra('alerts')}, title, device_names, "
                     f"event_count, first_seen, last_seen FROM alerts WHERE {' AND '.join(where)} "
                     f"ORDER BY first_seen DESC, id DESC", params)
         rows = cur.fetchall()
@@ -179,12 +180,12 @@ def list_alerts(env: ToolEnv, a: ListAlertsArgs) -> str:
 
 def get_alert(env: ToolEnv, a: GetAlertArgs) -> str:
     with env.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT * FROM alerts WHERE id = %s AND source = %s AND source_instance = %s",
+        cur.execute(f"SELECT *, {alert_extra('alerts')} FROM alerts WHERE id = %s AND source = %s AND source_instance = %s",
                     (a.alert_id, SOURCE, env.instance))
         i = cur.fetchone()
         if i is None:
             raise ToolError(f"No alert {a.alert_id}.")
-        cur.execute("SELECT v.run_id, v.severity, v.summary, v.timeline, v.recommended_action, v.links, v.created_at "
+        cur.execute("SELECT v.run_id, v.incident, v.summary, v.timeline, v.recommended_action, v.links, v.created_at "
                     "FROM verdicts v WHERE v.alert_id = %s ORDER BY v.id DESC", (a.alert_id,))
         verdicts = cur.fetchall()
         cur.execute(f"SELECT {event_select('e')} FROM events e JOIN alert_events ie ON ie.event_id = e.id "
@@ -198,7 +199,9 @@ def get_alert(env: ToolEnv, a: GetAlertArgs) -> str:
         latest = verdicts[:1]
         lines.append(f"Latest agent review, {fmt_time(latest[0]['created_at'], env.tz)}; {len(verdicts)} review(s) in all:")
         for v in latest:
-            lines.append(f"- severity {v['severity']} of 4, recommended {v['recommended_action']}. {v['summary']}")
+            d = v["incident"] or {}
+            decision = (f"an incident (level {d.get('level')})" if d.get("is_incident") else "not an incident") if d else "no incident decision"
+            lines.append(f"- {decision}, recommended {v['recommended_action']}. {v['summary']}")
             for item in v["timeline"]:
                 lines.append(f"  {item['time']}: {item['what']} (events {item['event_ids']})")
             for link in v["links"]:
@@ -221,15 +224,91 @@ def get_health_summary(env: ToolEnv, a: HealthSummaryArgs) -> str:
             lines.append(f"  {BY_ID[check_id].label}: {len(failing)} failing"
                          f"{' (' + ', '.join(failing[:10]) + (' ...' if len(failing) > 10 else '') + ')' if failing else ''}")
     row = env.conn.execute(
-        "SELECT count(*), count(*) FILTER (WHERE agent_severity IS NULL), count(*) FILTER (WHERE vendor_severity = 4), "
-        "count(*) FILTER (WHERE agent_severity >= 3) FROM alerts WHERE source = %s AND source_instance = %s "
-        "AND status = 'open'", (SOURCE, env.instance)).fetchone()
+        "SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM verdicts v WHERE v.alert_id = a.id)), "
+        "count(*) FILTER (WHERE vendor_severity = 4), "
+        "count(*) FILTER (WHERE EXISTS (SELECT 1 FROM incident_alerts ia WHERE ia.alert_id = a.id)) "
+        "FROM alerts a WHERE source = %s AND source_instance = %s AND status = 'open'", (SOURCE, env.instance)).fetchone()
     lines.append(f"Open alerts: {row[0]} | not reviewed by the agent: {row[1]} | Kaspersky Critical: {row[2]} | "
-                 f"agent severity 3 or 4: {row[3]}")
+                 f"in an incident: {row[3]}")
+    return "\n".join(lines)
+
+
+class ListIncidentsArgs(_Args):
+    status: Literal["open", "closed", "any"] = "open"
+    device: str | None = Field(None, description="Device name or id")
+    min_level: int | None = Field(None, ge=1, le=4, description="1 Low, 2 Medium, 3 High, 4 Critical")
+    page: int = Field(1, ge=1)
+
+
+class GetIncidentArgs(_Args):
+    incident_id: int = Field(description="The incident number (INC-12 is 12)")
+
+
+def _level_names(env: ToolEnv) -> list[str]:
+    return [lv.name for lv in load_incident_settings(env.conn).levels]
+
+
+def list_incidents(env: ToolEnv, a: ListIncidentsArgs) -> str:
+    where, params = ["source = %s", "source_instance = %s"], [SOURCE, env.instance]
+    if a.status != "any":
+        where.append("status = %s")
+        params.append(a.status)
+    if a.device:
+        key, _ = _device(env, a.device)
+        where.append("%s = ANY(device_ids)")
+        params.append(key)
+    if a.min_level:
+        where.append("level >= %s")
+        params.append(a.min_level)
+    with env.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f"SELECT id, title, level, status, device_names, alert_count, first_seen, last_seen, created_by "
+                    f"FROM incidents WHERE {' AND '.join(where)} ORDER BY level DESC, last_seen DESC NULLS LAST, id DESC",
+                    params)
+        rows = cur.fetchall()
+    names = _level_names(env)
+    shown, pages = _page(rows, a.page)
+    lines = [f"Incidents: {len(rows)} found, page {a.page} of {pages} (50 per page), highest level first."]
+    for i in shown:
+        lines.append(f"INC-{i['id']} [level {i['level']} {names[i['level'] - 1]}], {i['status']}: {i['title']} | "
+                     f"{', '.join(i['device_names']) or 'no device'} | {i['alert_count']} alerts, "
+                     f"{fmt_time(i['first_seen'], env.tz)} to {fmt_time(i['last_seen'], env.tz)} | opened by {i['created_by']}")
+    return "\n".join(lines if shown else lines + ["none"])
+
+
+def get_incident(env: ToolEnv, a: GetIncidentArgs) -> str:
+    with env.conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT * FROM incidents WHERE id = %s AND source = %s AND source_instance = %s",
+                    (a.incident_id, SOURCE, env.instance))
+        i = cur.fetchone()
+        if i is None:
+            raise ToolError(f"No incident {a.incident_id}.")
+        cur.execute(f"SELECT al.id, al.rule_id, al.type_name, al.status, al.vendor_severity, {alert_extra('al')}, al.title, "
+                    "al.device_names, al.event_count, al.first_seen, al.last_seen, ia.added_by, ia.reason, "
+                    "(SELECT v.summary FROM verdicts v WHERE v.alert_id = al.id ORDER BY v.id DESC LIMIT 1) AS review "
+                    "FROM incident_alerts ia JOIN alerts al ON al.id = ia.alert_id WHERE ia.incident_id = %s "
+                    "ORDER BY al.first_seen", (a.incident_id,))
+        alerts = cur.fetchall()
+    names = _level_names(env)
+    lines = [f"Incident INC-{i['id']}: {i['title']}",
+             f"Level {i['level']} {names[i['level'] - 1]} (set by {i['level_by']}) | {i['status']} | opened by "
+             f"{i['created_by']} | devices: {', '.join(i['device_names']) or 'none'}",
+             f"Why it is an incident (DATA): {i['reason'] or 'not given'}",
+             f"Its alerts ({len(alerts)}):"]
+    for al in alerts:
+        lines.append(f"- ALR-{al['id']} {al['rule_id']} ({al['type_name']}), {al['status']} ({alert_severities(al)}): "
+                     f"{al['title']} | {al['event_count']} events, {fmt_time(al['first_seen'], env.tz)} to "
+                     f"{fmt_time(al['last_seen'], env.tz)} | added by {al['added_by']}"
+                     + (f"\n  Agent's latest review (DATA): {al['review']}" if al["review"] else ""))
+    if i["status"] == "closed":
+        lines.append(f"Closed by {i['closed_by']}, {fmt_time(i['closed_at'], env.tz)}: {i['close_note'] or 'no note'}")
     return "\n".join(lines)
 
 
 CHAT_TOOLS: dict[str, Tool] = {**AGENT_TOOLS, **{t.name: t for t in [
+    Tool("list_incidents", "List incidents (real security problems, each grouping one or more alerts): open/closed, "
+         "by device, from a level. Highest level first, 50 per page.", ListIncidentsArgs, list_incidents),
+    Tool("get_incident", "One incident in full: its level, why it is an incident, and its alerts with the agent's "
+         "latest review of each.", GetIncidentArgs, get_incident),
     Tool("search_devices", "Find devices by name, group, health score, a failing health check, or no contact with KSC "
          "for a number of days. 50 per page.", SearchDevicesArgs, search_devices),
     Tool("search_events", "Find events across all devices (or one): by type, text, Kaspersky severity, time range. "
@@ -261,7 +340,8 @@ def chat_prompt(settings: AgentSettings, now: datetime) -> str:
 - Causes come before their effects. Never say one thing caused, led to or explains another unless it happened first.
 - If no event shows the cause, say the cause isn't recorded. An earlier problem that might be linked is "possibly related", never "the cause" or "the root cause". Add no details that no event shows (who did it, "manually", why).
 - A device whose last contact with KSC is old may show out-of-date values (old databases, unknown protection); say so instead of calling it broken.
-- Cite what you rely on. Write alerts as ALR-12 and events as "event 2638", and only ones your tools returned. Name devices as the tools do.
+- Alerts are what Kaspersky reported, grouped per device and event type. Incidents are the real security problems: the incident agent (or an analyst) decided an alert is one, set its level (1 Low, 2 Medium, 3 High, 4 Critical) and grouped the alerts of the same problem, also across devices.
+- Cite what you rely on. Write incidents as INC-3, alerts as ALR-12 and events as "event 2638", and only ones your tools returned. Name devices as the tools do.
 - Never name your tools or add source marks such as 【...】 or "Source: ...": the analyst sees only your answer.
 - Keep the answer as short as the question: a one-line question gets a few lines; use a small table or list only when it helps. Plain Markdown only, no HTML (no <br>): in a table cell, separate items with ";".
 - Up to {settings.chat_max_tool_calls} tool calls per question.

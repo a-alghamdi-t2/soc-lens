@@ -57,7 +57,7 @@ export default function Shell() {
     return () => window.removeEventListener('keydown', key);
   }, [canAsk]);
 
-  const count = { alerts: counts?.alerts_open, actions: counts?.actions_waiting };
+  const count = { incidents: counts?.incidents_open, alerts: counts?.alerts_open, actions: counts?.actions_waiting };
   const groups = [...new Set(MENU.map((m) => m.group))];
   const nav = ({ isActive }) => `nav${isActive ? ' active' : ''}`;
   const [scrolled, setScrolled] = useState(false);
@@ -85,7 +85,7 @@ export default function Shell() {
               {items.map((m) => (
                 <NavLink key={m.key} to={m.path} className={nav} title={folded ? m.label : undefined}>
                   <Icon name={m.icon} /><span className="text">{m.label}</span>
-                  {count[m.key] > 0 && <span className={`count${m.key === 'actions' ? ' hot' : ''}`}>{count[m.key]}</span>}
+                  {count[m.key] > 0 && <span className={`count${m.key === 'actions' || m.key === 'incidents' ? ' hot' : ''}`}>{count[m.key]}</span>}
                 </NavLink>
               ))}
             </div>

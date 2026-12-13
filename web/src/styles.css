@@ -407,7 +407,7 @@ input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border-radius
 .day-row td { padding: 16px 20px 7px !important; font-size: 11.5px; font-weight: 600; color: var(--faint); letter-spacing: 0.3px;
   border-bottom: 1px solid var(--line); background: transparent !important; cursor: default; }
 
-.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .kpi { position: relative; overflow: hidden; padding: 15px 18px; display: flex; flex-direction: column; gap: 8px; color: inherit; transition: transform 0.25s var(--ease), border-color 0.2s, box-shadow 0.25s; }
 .kpi::after { content: ''; position: absolute; right: -40px; top: -40px; width: 120px; height: 120px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, color-mix(in srgb, var(--kc, var(--accent)) 18%, transparent), transparent 70%); }
@@ -1024,3 +1024,40 @@ button.ring-card { cursor: pointer; background: var(--panel); }
 .et-ignored { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .center { text-align: center; }
 .chip.sm { height: 26px; padding: 0 8px 0 10px; font-size: 12px; gap: 4px; }
+
+/* Incidents (batch 6) */
+.tag-inc { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font: 600 11px var(--mono, monospace);
+  color: var(--accent-text); background: var(--accent-bg); border: 1px solid var(--accent-line); }
+.sug-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.sug-card + .sug-card { margin-top: 8px; }
+.q-icon { flex: none; }
+.inc-alerts { display: flex; flex-direction: column; gap: 8px; }
+.inc-alert { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.inc-alert.closed { opacity: 0.7; }
+.link-plain { color: inherit; text-decoration: none; }
+.link-plain:hover { text-decoration: underline; }
+.level-select { width: auto; border-color: color-mix(in srgb, var(--c) 45%, var(--line2)); color: var(--text); font-weight: 600; }
+.chip-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.level-row { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.level-row:last-child { border-bottom: 0; }
+.level-n { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-weight: 650; font-size: 13px; flex: none;
+  color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.soft { color: var(--soft); }
+textarea.input { height: auto; padding: 10px 12px; line-height: 1.5; resize: vertical; width: 100%; font: inherit; }
+
+/* Events page (batch 7) */
+.ev-grid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; padding: 16px 20px; }
+.ev-chart { width: 100%; height: auto; display: block; }
+.ev-tops { display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); padding-left: 18px; }
+.ev-tops h3 { font-size: 11.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: 0.4px; margin: 4px 0 4px; }
+.ev-tops h3 + .ev-top { margin-top: 0; }
+.ev-tops h3:not(:first-child) { margin-top: 12px; }
+.ev-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--soft); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; min-width: 0; }
+.ev-top:hover { background: var(--hover); color: var(--text); }
+.ev-top b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); flex: none; }
+.ev-table td { vertical-align: middle; }
+.raw { font: 11.5px/1.5 var(--mono); color: var(--soft); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 10px 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pre { white-space: pre-line; }
+@media (max-width: 900px) { .ev-grid { grid-template-columns: 1fr; } .ev-tops { border-left: 0; padding-left: 0; } }

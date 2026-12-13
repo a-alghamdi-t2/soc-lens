@@ -80,7 +80,12 @@ function DeviceDetail({ id }) {
         {tab === 'alerts' && (
           <AlertTable items={d.alerts} compact showDevice={false} href={can('alerts') ? (i) => `/alerts?status=all&id=${i.id}` : null} empty="No alerts for this device." />
         )}
-        {tab === 'events' && <div className="card-b"><EventTimeline events={d.events} empty="No events stored for this device." /></div>}
+        {tab === 'events' && (
+          <div className="card-b">
+            {can('events') && <div style={{ marginBottom: 10 }}><Link className="btn sm" to={`/events?device=${encodeURIComponent(id)}&range=7d`}><Icon name="events" size={13} />See all its events</Link></div>}
+            <EventTimeline events={d.events} empty="No events stored for this device." />
+          </div>
+        )}
         {tab === 'memory' && (
           <Memory memory={d} onChanged={reload} />
         )}

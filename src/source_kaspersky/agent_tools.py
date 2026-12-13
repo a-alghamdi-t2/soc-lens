@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from source_kaspersky.agent_context import (
-    DEVICE_KEY_SQL, KSC_STATUS, PROTECTION_STATES, event_select, fmt_time, alert_severities, render_events,
+    DEVICE_KEY_SQL, KSC_STATUS, PROTECTION_STATES, alert_extra, event_select, fmt_time, alert_severities, render_events,
 )
 from source_kaspersky.health import evaluate, load_settings as load_health_settings
 from source_kaspersky.parse import SOURCE
@@ -191,8 +191,8 @@ def get_alerts(env: ToolEnv, a: GetAlertsArgs) -> str:
         where.append("status = %s")
         params.append(a.status)
     with env.conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT id, rule_id, vendor_severity, agent_severity, status, title, event_count, first_seen, last_seen, "
-                    f"details FROM alerts WHERE {' AND '.join(where)} ORDER BY first_seen", params)
+        cur.execute(f"SELECT id, rule_id, vendor_severity, {alert_extra('alerts')}, status, title, event_count, first_seen, "
+                    f"last_seen, details FROM alerts WHERE {' AND '.join(where)} ORDER BY first_seen", params)
         rows = cur.fetchall()
     lines = [f"Alerts for {name} ({a.status}{', since ' + a.since if a.since else ''}): {len(rows)}"]
     for i in rows:

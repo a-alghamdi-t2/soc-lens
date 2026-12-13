@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { KASPERSKY_COLOR, KASPERSKY_SEV, actKey, ago, api, alrKey, plural, refreshCounts, seesSettings } from '../api.js';
+import { KASPERSKY_COLOR, KASPERSKY_SEV, LEVEL_COLOR, LEVEL_NAMES, actKey, ago, api, alrKey, plural, refreshCounts, seesSettings } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { ASev, Device, Empty, HealthBar, scoreColor } from '../components/Bits.jsx';
+import { Device, Empty, HealthBar, scoreColor } from '../components/Bits.jsx';
 import { AlertTable } from '../components/Lists.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
@@ -147,7 +147,7 @@ function NeedsYou({ user, can }) {
   const canApprove = user.is_admin || user.abilities.includes('approve_actions');
   const acts = useData(can('actions') && canApprove ? '/actions?group=waiting' : null, 30);
   const resolved = useData(can('alerts') ? '/alerts?resolved=1' : null, 60);
-  const counts = useData(seesSettings(user) ? '/counts' : null, 60);
+  const counts = useData(seesSettings(user) || can('incidents') ? '/counts' : null, 60);
   const [leaving, setLeaving] = useState(new Set());
   const wanted = [[can('actions') && canApprove, acts], [can('alerts'), resolved]];
   const loading = wanted.some(([on, x]) => on && !x.data && !x.error);
@@ -177,6 +177,12 @@ function NeedsYou({ user, can }) {
       title: i.title, sub: `${alrKey(i.id)} · the agent thinks it's over · ${ago(i.last_seen)}`,
       acts: <Link className="btn sm" to={`/alerts?resolved=1&id=${i.id}`}>Review</Link>,
     })),
+    ...(counts.data?.incident_suggestions > 0 ? [{
+      key: 'sugg', kind: 'Suggested incidents', c: 'var(--crit)', icon: 'shield',
+      title: `${plural(counts.data.incident_suggestions, 'incident suggestion')} from the agent`,
+      sub: 'Accept or dismiss what the incident agent would open',
+      acts: <Link className="btn sm" to="/incidents?view=suggested">Review</Link>,
+    }] : []),
     ...(counts.data?.new_types > 0 ? [{
       key: 'types', kind: 'New event types', c: 'var(--accent)', icon: 'events',
       title: `${plural(counts.data.new_types, 'new event type')} to look at`,
@@ -206,6 +212,7 @@ function NeedsYou({ user, can }) {
 function AgentToday({ t, can }) {
   const rows = [
     ['spark', 'Alert reviews today', t.reviews, t.failed ? `${t.failed} failed` : null, null],
+    ['shield', 'Incidents opened today', t.incidents_opened, 'by the incident agent', can('incidents') ? '/incidents' : null],
     ['check', 'Looks resolved', t.looks_resolved, 'waiting for a person to close or dismiss', can('alerts') ? '/alerts?resolved=1' : null],
     ['inbox', 'Memory to review', t.memory_waiting, t.memory_devices ? `on ${plural(t.memory_devices, 'device')}` : null, can('devices') ? '/devices' : null],
     ['alerts', 'Open alerts', t.open_alerts, null, can('alerts') ? '/alerts' : null],
@@ -229,6 +236,19 @@ function AgentToday({ t, can }) {
         })}
       </div>
     </section>
+  );
+}
+
+// Open incidents by level (batch 6).
+function LevelBar({ counts }) {
+  const keys = ['4', '3', '2', '1'];
+  const total = keys.reduce((s, k) => s + (counts[k] || 0), 0);
+  if (!total) return <span>No open incidents</span>;
+  return (
+    <div className="col gap8" style={{ width: '100%' }}>
+      <div className="stack-bar">{keys.filter((k) => counts[k]).map((k) => <span key={k} style={{ flex: counts[k], background: LEVEL_COLOR[k] }} />)}</div>
+      <div className="legend">{keys.filter((k) => counts[k]).map((k) => <span key={k}><i style={{ background: LEVEL_COLOR[k] }} />{LEVEL_NAMES[k - 1]} {counts[k]}</span>)}</div>
+    </div>
   );
 }
 
@@ -260,6 +280,9 @@ export default function Dashboard() {
       <Hello user={user} />
 
       <section className="kpis" aria-label="Summary">
+        <Kpi label="Open incidents" color={d.incidents.open ? 'var(--crit)' : undefined} to={link('incidents', '/incidents')} foot={<LevelBar counts={d.incidents.by_level} />}>
+          <span className="num" style={{ color: d.incidents.open ? 'var(--crit)' : undefined }}>{d.incidents.open}</span>
+        </Kpi>
         <Kpi label="Open alerts" to={link('alerts', '/alerts')} foot={<SevBar counts={d.alerts.by_vendor} />}>
           <span className="num">{d.alerts.open}</span>
         </Kpi>

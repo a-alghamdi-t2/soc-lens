@@ -72,6 +72,11 @@ NAME_DEFAULTS: list[tuple[re.Pattern, tuple[bool, bool]]] = [(re.compile(p, re.I
 
 _PROGRESS = re.compile(r"\s*\(\d+%\)\s*$")
 
+# The same type key in SQL (the Events page filters events by type): code + "|" + the name without "(NN%)",
+# trailing dots and spaces, or the code when there is no name. Must match KasperskyRules.event_type.
+TYPE_KEY_SQL = ("({a}event_type || '|' || COALESCE(NULLIF(btrim(rtrim(regexp_replace(btrim(COALESCE({a}event_name, '')), "
+                "'\\s*\\(\\d+%%\\)\\s*$', ''), '.')), ''), {a}event_type))")
+
 
 def _device_name(events: list[dict[str, Any]]) -> str:
     names = sorted({e["subject_device_name"] for e in events if e["subject_device_name"]})

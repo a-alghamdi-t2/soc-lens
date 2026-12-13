@@ -34,7 +34,8 @@ class FakeAgent:
         self.calls.append(messages)
         if self.broken:
             return ChatResponse("not json")
-        body = {"severity": 1, "summary": "Routine.", "timeline": [], "recommended_action": "none"}
+        body = {"summary": "Routine.", "timeline": [], "recommended_action": "none",
+                "incident": {"is_incident": False, "reason": "Handled; no sign of more.", "level": None, "join_incident": None, "title": None}}
         return ChatResponse(json.dumps(body), prompt_tokens=100, completion_tokens=20)
 
 
@@ -51,7 +52,7 @@ def test_step_reviews_every_open_rule_alert_once(lab):
     model = FakeAgent()
     s = agent_step(lab, model, "lab", utc_now())
     assert s.alert_runs == 6 == len(model.calls) and not s.pending
-    assert lab.execute("SELECT count(*) FROM alerts WHERE agent_severity = 1").fetchone()[0] == 6
+    assert lab.execute("SELECT count(DISTINCT alert_id) FROM verdicts").fetchone()[0] == 6
     again = FakeAgent()
     assert agent_step(lab, again, "lab", utc_now()).runs == 0 and not again.calls  # nothing changed: no Groq call
     assert lab.execute("SELECT DISTINCT trigger FROM agent_runs").fetchall() == [("alert",)]

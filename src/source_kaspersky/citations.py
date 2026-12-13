@@ -49,8 +49,14 @@ def seen(tool_texts: list[str]) -> tuple[set[int], set[int]]:
     return alerts, events
 
 
+_INCIDENT = re.compile(r"\bINC-(\d+)\b")  # incidents (batch 6): written INC-3 in answers and in tool results
+
+
 def unchecked(answer: str, tool_texts: list[str]) -> list[str]:
-    """What the answer names that its tools never returned, e.g. ["ALR-9", "event 1234"]."""
+    """What the answer names that its tools never returned, e.g. ["INC-2", "ALR-9", "event 1234"]."""
     inc, ev = cited(answer)
     seen_inc, seen_ev = seen(tool_texts)
-    return [f"ALR-{n}" for n in sorted(inc - seen_inc)] + [f"event {n}" for n in sorted(ev - seen_ev)]
+    incidents = {int(n) for n in _INCIDENT.findall(answer)}
+    seen_incidents = {int(n) for text in tool_texts for n in _INCIDENT.findall(text)}
+    return ([f"INC-{n}" for n in sorted(incidents - seen_incidents)] + [f"ALR-{n}" for n in sorted(inc - seen_inc)]
+            + [f"event {n}" for n in sorted(ev - seen_ev)])

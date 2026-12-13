@@ -289,7 +289,11 @@ def create_app(settings: WebSettings, database_url: str, *, serve_web: bool = Tr
     from .data_routes import router as data_router
     from .manage_routes import router as manage_router
     from .database_routes import router as database_router
+    from .incident_routes import router as incident_router
+    from .event_routes import router as event_router
     app.include_router(data_router)
+    app.include_router(incident_router)
+    app.include_router(event_router)
     app.include_router(manage_router)
     app.include_router(database_router)
 

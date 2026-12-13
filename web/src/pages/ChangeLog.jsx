@@ -1,18 +1,21 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { actKey, ago, api, alrKey, initials, seesSettings, when } from '../api.js';
+import { actKey, ago, api, alrKey, incKey, initials, seesSettings, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import { DAY, dayLabel } from '../components/Lists.jsx';
 
-const KINDS = [['all', 'All'], ['settings', 'Settings'], ['users', 'Users'], ['alerts', 'Alerts'], ['event_types', 'Event types'], ['actions', 'Actions'], ['devices', 'Devices'], ['database', 'Database']];
-const SETTING_NAMES = { health_checks: 'Health checks', agent: 'Agent settings', actions: 'Action settings', action_prefix: 'Template prefix', collection: 'Collection', notifications: 'Email settings' };
+const KINDS = [['all', 'All'], ['settings', 'Settings'], ['users', 'Users'], ['incidents', 'Incidents'], ['alerts', 'Alerts'], ['event_types', 'Event types'], ['actions', 'Actions'], ['devices', 'Devices'], ['database', 'Database']];
+const SETTING_NAMES = { incidents: 'Incident agent settings', health_checks: 'Health checks', agent: 'Agent settings', actions: 'Action settings', action_prefix: 'Template prefix', collection: 'Collection', notifications: 'Email settings' };
 
 function describe(key, user, item = {}) {
   if (key.startsWith('user:')) return { icon: 'user', title: key.slice(5) };
-  if (key.startsWith('incident:')) return { icon: 'alerts', title: `INC-${key.slice(9)} (before 12/13)` };
+  if (key.startsWith('incident:')) {
+    const id = key.slice(9);
+    return { icon: 'shield', title: user.pages.includes('incidents') ? <Link className="link accent" to={`/incidents?status=all&id=${id}`}>{incKey(id)}</Link> : incKey(id) };
+  }
   if (key.startsWith('event_type:')) {
     const name = item.new_value?.name || item.old_value?.name || key.slice(11);
     return { icon: 'events', title: seesSettings(user) ? <Link className="link accent" to="/settings/event-types">Event type: {name}</Link> : `Event type: ${name}` };
@@ -24,7 +27,6 @@ function describe(key, user, item = {}) {
   if (key.startsWith('action:')) return { icon: 'actions', title: actKey(key.slice(7)) };
   if (key.startsWith('template:')) return { icon: 'actions', title: `Template: ${item.new_value?.template || item.old_value?.template || key.slice(9)}` };
   if (key === 'action_prefix') return { icon: 'actions', title: 'Template prefix' };
-  if (key.startsWith('notification:')) return { icon: 'bell', title: `NTF-${key.slice(13)} (before 12/13)` };
   if (key === 'database:query') return { icon: 'database', title: 'Database query' };
   if (key.startsWith('device:')) {
     const id = key.slice(7);

@@ -76,7 +76,7 @@ Script: `health.py` (each device's score and failed checks).
 | File | What it does |
 |---|---|
 | `soc_core/agent_settings.py` | `AgentSettings`: fact expiry, approval of memory changes, tool-call limits, retries, runs per cycle, time zone. `load_` / `save_agent_settings` |
-| `soc_core/memory.py` | Laptop memory. `active_facts`, `add_fact`, `change_fact`, `retire_fact` (each writes history); `analyst_update` (analysts only: lasting, lock). The agent can't touch locked facts |
+| `soc_core/memory.py` | Device memory. `active_facts`, `add_fact`, `change_fact`, `retire_fact` (each writes history); `analyst_update` (analysts only: lasting, lock). The agent can't touch locked facts |
 | `soc_core/llm.py` | Talking to the model. `GroqModel.chat` (sends the conversation and tools; waits and retries when Groq says "wait"; sets the output limit). `ScriptedModel` (fake for tests). `ChatResponse`, `ToolCall`, `ssl_context` (trusted certificates) |
 | `source_kaspersky/agent_context.py` | What the agent is given. `select_incident_events`, `open_incidents`, `counters`. `fold` (identical events → one line), `event_json` / `render_events` (each event as one JSON line; `text_details`, `_without_repeats`). `AgentContext.render` (header with device state + NOT REPORTING line, open incidents, memory, events). `build_context`, `context_for_incident` |
 | `source_kaspersky/field_guide.py` | What event fields mean (our JSON keys and Kaspersky's detail labels), shared by both agents' instructions; `own_action_sql` labels events of soc-lens's own KSC tasks (`from_soc_lens`) |
@@ -276,4 +276,39 @@ Reading the templates from KSC, starting and following an approved action is the
 | `web/src/pages/EventTypes.jsx` (new) | Settings → Event types |
 | `web/src/pages/Dashboard.jsx`, `Settings.jsx`, `SettingsForms.jsx`, `ChangeLog.jsx`, `Account.jsx`, `components/*` | Severity bar, new types in "Needs you", paused emails, change log kinds, type tags |
 | `tests/kaspersky/test_grouping.py`, `tests/web/test_pages.py`, `test_notify.py`, `test_migration_alerts.py` (new) | The new behaviour and the migration |
+
+---
+
+## Batch 6: incidents and the incident agent (12/13)
+
+| File | What it does |
+|---|---|
+| `migrations/0006.incidents.sql` (+ rollback) | `incidents`, `incident_alerts`, `incident_suggestions`, `verdicts.incident`; pages and abilities; email settings to `min_level` |
+| `soc_core/incident_settings.py` (new) | `IncidentSettings`: mode, definition, the 4 levels |
+| `soc_core/incidents.py` (new) | `open_incident`, `add_alert` (moves, reopens, raises the agent's level), `remove_alert`, `set_status`, `set_level`, `apply_agent_decision` (open or suggest), `decide_suggestion` |
+| `source_kaspersky/agent.py` | `IncidentDecision` in the answer, the team's definition and levels in the instructions, `_check_incident`, saved with the review and applied |
+| `source_kaspersky/agent_context.py` | `incidents_for`: open incidents (and the alert's own) with types, threats and hashes, shown to the agent |
+| `source_kaspersky/chat.py`, `citations.py` | `list_incidents`, `get_incident`; INC- keys checked like ALR- |
+| `soc_web/incident_views.py`, `incident_routes.py` (new) | Incidents list and detail, Move to incident, take out, title and level, close and reopen, suggestions |
+| `soc_web/notify.py` | Incident emails from a level; the weekly report counts incidents |
+| `soc_web/views.py`, `data_routes.py`, `manage.py`, `users.py`, `app.py` | Alerts carry their incident; counts; Overview; settings; abilities |
+| `web/src/pages/Incidents.jsx` (new) | The page, the detail, the agent's suggestions |
+| `web/src/pages/Alerts.jsx`, `Dashboard.jsx`, `SettingsForms.jsx`, `Settings.jsx`, `ChangeLog.jsx`, `Account.jsx`, `components/*` | The incident part and Move to incident, the Overview card, Settings → Incident agent, incident emails, INC links |
+| `tests/kaspersky/test_incidents.py`, `tests/web/test_incident_pages.py`, `tests/web/test_migration_alerts.py` | The agent's decisions, the page, emails, the migration |
+| `migrations/0007.no-alert-agent-severity.sql` (+ rollback) | Drops `alerts.agent_severity` and `verdicts.severity`: alerts keep Kaspersky's severity; the agent's judgement is the incident level |
+
+---
+
+## Batch 7: the Events page (12/13)
+
+| File | What it does |
+|---|---|
+| `migrations/0008.events-page.sql` (+ rollback) | Index on when events happened; the Events page for whoever has Alerts |
+| `soc_web/event_views.py` (new) | `Filters`, `window` (ranges in local time), `events_list`, `events_summary` (chart, totals, top types and devices), `events_options`, `event_detail`, `events_csv` |
+| `soc_web/event_routes.py` (new) | `/api/events`, `/summary`, `/options`, `/export`, `/{id}` |
+| `source_kaspersky/rules.py` | `TYPE_KEY_SQL`: the event type key in SQL, the same as `event_type` |
+| `soc_web/users.py`, `app.py` | The `events` page |
+| `web/src/pages/Events.jsx` (new) | Filters, chart, top lists, the list, one event, CSV |
+| `web/src/pages/Devices.jsx`, `Alerts.jsx`, `api.js`, `App.jsx`, `styles.css` | "See events" links, the menu |
+| `tests/web/test_event_pages.py` (new), `tests/kaspersky/test_grouping.py`, `tests/web/test_migration_alerts.py` | The page, the SQL type key, migration 0008 |
 

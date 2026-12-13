@@ -45,20 +45,20 @@ def seed(conn, now: datetime) -> dict:
                      "VALUES ('kaspersky', %s, %s, %s, %s, %s, %s, %s, %s, 5, %s, %s)",
                      (INSTANCE, key, code, name, sev, show, send, code != "000003fa", h(100), h(1)))
 
-    def alert(type_key, rule, title, vsev, asev, dev, dname, events, details=None, status="open", hours=1):
+    def alert(type_key, rule, title, vsev, dev, dname, events, details=None, status="open", hours=1):
         iid = conn.execute(
             "INSERT INTO alerts (source, source_instance, rule_id, group_key, type_key, type_name, title, vendor_severity, "
-            "agent_severity, status, device_ids, device_names, first_seen, last_seen, event_count, details) "
-            "VALUES ('kaspersky', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (INSTANCE, rule, f"{dev}|{type_key}", type_key, type_key.split("|")[1], title, vsev, asev, status, [dev],
+            "status, device_ids, device_names, first_seen, last_seen, event_count, details) "
+            "VALUES ('kaspersky', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (INSTANCE, rule, f"{dev}|{type_key}", type_key, type_key.split("|")[1], title, vsev, status, [dev],
              [dname], h(hours + 2), h(hours), len(events), Jsonb(details or {}))).fetchone()[0]
         for e in events:
             conn.execute("INSERT INTO alert_events VALUES (%s, %s)", (iid, e))
         return iid
 
-    threat = alert("GNRL_EV_VIRUS_FOUND|Object detected", "threat", "EICAR-Test-File on LAB-PC01 (removed)", 4, 3, PC, "LAB-PC01", ids[3:5], hours=15)
-    rule = alert("000003fa|Update failed", "event", "Update failed on LAB-PC01", 4, 3, PC, "LAB-PC01", ids[6:8], hours=30)
-    closed = alert("000003fa|Update failed", "event", "Update failed on KSC-SRV", 2, None, SRV, "KSC-SRV", ids[9:10],
+    threat = alert("GNRL_EV_VIRUS_FOUND|Object detected", "threat", "EICAR-Test-File on LAB-PC01 (removed)", 4, PC, "LAB-PC01", ids[3:5], hours=15)
+    rule = alert("000003fa|Update failed", "event", "Update failed on LAB-PC01", 4, PC, "LAB-PC01", ids[6:8], hours=30)
+    closed = alert("000003fa|Update failed", "event", "Update failed on KSC-SRV", 2, SRV, "KSC-SRV", ids[9:10],
                       status="closed", hours=100)
 
     def run(dev, alert_id, hours=1, events=5):
@@ -69,8 +69,8 @@ def seed(conn, now: datetime) -> dict:
 
     review = run(PC, threat, hours=14)
     later = run(PC, rule, hours=0.5, events=2)  # the review that says the failed update looks resolved
-    conn.execute("INSERT INTO verdicts (run_id, alert_id, device_id, severity, summary, timeline, recommended_action) "
-                 "VALUES (%s, %s, %s, 3, 'The test file was found and deleted.', %s, 'soc-lens: Full scan')",
+    conn.execute("INSERT INTO verdicts (run_id, alert_id, device_id, summary, timeline, recommended_action) "
+                 "VALUES (%s, %s, %s, 'The test file was found and deleted.', %s, 'soc-lens: Full scan')",
                  (review, threat, PC, Jsonb([{"time": "11:12", "what": "Detected and deleted", "event_ids": ids[3:5]}])))
     for task_id, name in (("108", "soc-lens: Full scan"), ("102", "soc-lens: Update databases"), ("50", "Uninstall application")):
         conn.execute("INSERT INTO action_templates (source, source_instance, task_id, name) VALUES ('kaspersky', %s, %s, %s)",
@@ -89,4 +89,4 @@ def seed(conn, now: datetime) -> dict:
         "VALUES ('kaspersky', %s, %s, %s, 'add', 'Updates fail when it is off the office network.', 'Seen twice', %s) "
         "RETURNING id", (INSTANCE, PC, later, ids[6:8])).fetchone()[0]
     return {"threat": threat, "rule": rule, "closed": closed, "review": review, "later": later,
-            "suggestion": suggestion, "proposal": proposal}
+            "suggestion": suggestion, "proposal": proposal, "events": ids}

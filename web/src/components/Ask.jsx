@@ -14,7 +14,11 @@ export default function AskPanel({ open, onClose, state, setState }) {
   const body = useRef(null);
   const busy = thread.some((t) => t.pending);
   const { user } = useAuth();
-  const alertHref = user.pages.includes('alerts') ? (id) => `/alerts?status=all&id=${id}` : null;
+  const alertHref = (key) => {
+    const [kind, id] = key.split('-');
+    if (kind === 'INC') return user.pages.includes('incidents') ? `/incidents?status=all&id=${id}` : null;
+    return user.pages.includes('alerts') ? `/alerts?status=all&id=${id}` : null;
+  };
 
   useEffect(() => { if (open) setTimeout(() => input.current?.focus(), 30); }, [open]);
   useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' }); }, [thread]);

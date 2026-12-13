@@ -43,13 +43,12 @@ def test_nothing_without_mail_or_when_off(conn):
     assert N.notify_step(conn, INSTANCE, WEB, now) == {}  # both kinds are off by default
 
 
-def test_incident_emails_are_paused_until_batch_6(conn):
-    """12/13: alerts are not emailed; incident emails come back with real incidents. The settings stay."""
+def test_no_incidents_no_email(conn):
+    """Alerts are never emailed: with incident emails on and no incident, nothing goes out (12/13)."""
     box, now = Outbox(), datetime.now(timezone.utc)
     N.save_notify_settings(conn, {**on(min_minutes_between=0).model_dump(mode="json"), "incidents_on": True}, ADMIN,
                            now - timedelta(hours=1))
-    assert N.load_notify_settings(conn).incidents_on
-    assert N.notify_step(conn, INSTANCE, WEB, now, box) == {} and box.sent == []
+    assert N.notify_step(conn, INSTANCE, WEB, now, box) == {"incidents": {"sent": 0}} and box.sent == []
 
 
 def test_people_choose_and_need_the_ability(site, db_url):
@@ -91,7 +90,7 @@ def test_settings_page_and_test_email(site):
     t = admin.post("/api/emails/test", json={"kind": "weekly"})
     assert t.status_code == 400 and "Mail is not set up" in t.json()["detail"]
     t = admin.post("/api/emails/test", json={"kind": "incident"})
-    assert t.status_code == 400
+    assert t.status_code == 400  # mail is not set up here either
     analyst = analyst_for(app, admin)
     assert analyst.get("/api/emails").status_code == 403
     assert admin.get("/api/emails").json() == {"items": []}

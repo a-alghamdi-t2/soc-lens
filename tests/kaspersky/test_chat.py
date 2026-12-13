@@ -59,7 +59,7 @@ def test_search_events_across_devices(env):
 
 def test_alerts_list_and_one_in_full(env):
     text = call(env, "list_alerts")
-    assert "Alerts: 6 found" in text and "agent severity: not reviewed yet" in text
+    assert "Alerts: 6 found" in text and "not reviewed yet" in text and "agent severity" not in text
     assert "Alerts: 1 found" in call(env, "list_alerts", rule="threat")  # the same file 3 times: one alert
     assert "Alerts: 0 found" in call(env, "list_alerts", reviewed="yes")
     threat = env.conn.execute("SELECT id FROM alerts WHERE rule_id = 'threat' ORDER BY id LIMIT 1").fetchone()[0]
@@ -124,7 +124,7 @@ def test_small_talk_and_the_rules_are_in_the_instructions():
     text = chat_prompt(AgentSettings(), NOW)
     for line in ("Greetings, thanks and small talk need no tools", "write its number and whose it is",
                  "never more (\"all events\") than you searched", "check its dates and whether later events show it was resolved",
-                 "Causes come before their effects", "Write alerts as ALR-12 and events as \"event 2638\"",
+                 "Causes come before their effects", "Write incidents as INC-3, alerts as ALR-12 and events as \"event 2638\"",
                  "an analyst does that on the Actions or Alerts page",
                  # 12/06 test round
                  "always need a fresh look at the latest events", "never \"the cause\" or \"the root cause\"",

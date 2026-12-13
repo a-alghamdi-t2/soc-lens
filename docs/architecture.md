@@ -10,7 +10,7 @@
 2. **Agents read, humans act.** No agent can change anything on a laptop. Agents only recommend; actions run as code after a human approves.
 3. **Two severities, never one of our own (Decided 11/29):** an incident shows **Kaspersky's** severity (the highest among its events) and, once reviewed, the **agent's** own judgement. Rules decide which events become an incident and its title, not a severity. Neither number replaces the other.
 4. **Everything is kept and traceable.** Every event is stored with its raw text; every agent tool call is logged as evidence.
-5. **Logs are data.** Text from logs (file names, URLs, command lines) never acts as instructions to an agent, and never enters the playbook or laptop memory as an instruction.
+5. **Logs are data.** Text from logs (file names, URLs, command lines) never acts as instructions to an agent, and never enters the playbook or device memory as an instruction.
 6. **Small, relevant context.** The agent starts with what it always needs and fetches the rest on demand.
 
 ## Flow
@@ -48,6 +48,30 @@ flowchart LR
 | Site mapping | Gives each device a site (e.g. Riyadh, Qassim, Amman, Irbid) from KSC data (see [Device location](#device-location)) |
 | Version check | Compares each device's security software versions with the approved list and notifies on any mismatch (see [Software versions](#software-versions)) |
 | Action runner | Runs approved actions (full scan, third-party updates) through the source's API, logs them (see [Actions](#actions)) |
+
+## Events page (batch 7, decided 12/13)
+
+Every event soc-lens collected, also those that never became an alert (`soc_web/event_views.py`, `web/src/pages/Events.jsx`).
+- **Time:** when it happened on the device (KSC's registration time when that is missing), shown and grouped in the display time zone (Settings → Agent, Asia/Riyadh). The page opens on the last 24 hours; 1 hour, 7 days, 30 days or a custom from–to (local time, at most a year). Events with a wrong device clock (in the future) are shown as they are.
+- **Filters:** device, KSC group, Kaspersky severity (several), event type (several; the same type key as Settings → Event types, `rules.TYPE_KEY_SQL`), in an alert or not, and a search (object, threat, user, hash, task, device, Kaspersky's text, or an event number). All in the address, so a view can be shared as a link.
+- **Chart** by hour (ranges up to 2 days) or by day, split by severity; a click filters to that hour or day. Top 5 event types and devices, each a filter.
+- **List:** 50 per page, newest first, by day; one event in full (its fields, Kaspersky's text split, times, its alert and incident, the original KSC record). **Download CSV** of the filter, newest 10,000, times in local time (cells that would run as a spreadsheet formula are quoted).
+- **Who:** the Events page right; migration 0008 gave it to whoever has Alerts, and adds the index `events_happened`.
+- Links: "See all its events" on a device, "See these events" on an alert.
+
+## Incidents (batch 6, decided 12/13)
+
+**No agent severity on alerts (12/13, migration 0007).** An alert shows Kaspersky's severity only; the agent's judgement of how serious it is lives in its incident decision (incident or not, and the level on the SOC's scale). `alerts.agent_severity` and `verdicts.severity` were dropped.
+
+**Alerts are what Kaspersky reported; incidents are the real security problems.** The alert review (Agent 1) is the **incident agent**: besides its alert severity, every review answers `incident`: `is_incident`, a `reason`, the `level` on the SOC's scale (1 Low, 2 Medium, 3 High, 4 Critical; names and descriptions editable) and `join_incident` (an open incident) or a `title` for a new one. Its context lists the open incidents across all devices with their types, threat names and file hashes, so the same threat on several devices becomes **one incident**.
+
+- **Settings → Incident agent** (`incidents` setting): what counts as an incident (text that goes into the instructions as written), the 4 levels, and the **mode**: *the agent opens incidents* (default) or *the agent suggests, an analyst confirms* (`incident_suggestions`, accepted or dismissed on the Incidents page).
+- **Code checks** the decision: a reason; a level when it is an incident; the incident to join exists and is open (or is the alert's own, which then reopens: the problem is back); a title for a new one; nulls when it is not an incident. "Not an incident" changes nothing: only a person takes an alert out.
+- **Level:** the level in the agent's latest review that joins (or keeps) an alert is the incident's level, higher or lower, also over a person's (decided 12/13). The agent sees who set the current level.
+- **People** (ability "Manage incidents"): Move to incident (a new or an open one), take an alert out, change title and level, close (optionally with its open alerts, needs "Close alerts") and reopen. All in the change log (`incident:N`).
+- **One incident per alert** (`incident_alerts.alert_id` is unique). Incident devices, dates and count come from its alerts.
+- **Emails** are for incidents only, never alerts: from a level (Settings → Emails, High at first), at most one email every N minutes, up to M incidents each, each incident once.
+- **Migration 0006** adds `incidents`, `incident_alerts`, `incident_suggestions`, `verdicts.incident`; gives the Incidents page to whoever has Alerts, "Manage incidents" to whoever can close alerts, "Change incident agent" to whoever can change the agent; moves the email settings to `min_level`.
 
 ## Alerts (batch 5, decided 12/13; replaces the grouping below)
 
@@ -180,7 +204,7 @@ Measured earlier (local Kaspersky logs on two laptops, 7 days): about 25–35 ev
 | Instructions and the output format | — |
 | **Device header:** name, group, OS, versions, protection state, database age, last full scan, last contact, health score with failed checks and the Critical flag | devices, device checks |
 | **Open incidents on this device:** rule, severity, outcome | incidents |
-| **Laptop memory:** counters and facts (below) | memory |
+| **Device memory:** counters and facts (below) | memory |
 | **The batch:** the new events, **one JSON object per line** (Decided 11/29), times in Riyadh, KES text included, identical repeats folded (`"ids": [...], "count": 12, "first", "last"`) | events |
 | Playbook lessons that match the batch | after the UI |
 
@@ -249,7 +273,7 @@ Stored: `agent_runs` (device, trigger, events covered, model, tokens, time, stat
   - **Older events:** `scripts/agent_history.py --device NAME` shows how many runs reviewing a device's events before its bookmark would take; `--yes` runs them (findings open incidents; the bookmark doesn't move; `--after N` continues after a stop).
 - **Tests:** `tests/kaspersky/test_memory.py`, `test_agent_context.py`, `test_agent_tools.py`, `test_agent_loop.py` (4e), `test_agent.py` (scripted model: tool calls, repair, rejection, limits, memory, failures, the shared transaction; the Groq client's waiting on 429).
 
-## Laptop memory (built with step 4)
+## Device memory (built with step 4)
 
 What the agent remembers about a device between reviews.
 
@@ -381,7 +405,7 @@ Today the SOC emails people when an app like Chrome has a vulnerability. The goa
 | `tool_calls` | Every agent tool call: tool, inputs, result, time (the evidence trail) |
 | `labels` | Analyst decisions: verdict right or wrong, real or false alarm, merge or split of incidents, notes |
 | `review_bookmarks` | Per laptop: the last event ID the agent reviewed |
-| `laptop_facts` | Laptop memory: fact, layer, date, source event IDs, added by, expiry, locked |
+| `laptop_facts` | Device memory: fact, layer, date, source event IDs, added by, expiry, locked |
 | `laptop_fact_history` | Every change to a fact: old version, new version, reason, by whom, when |
 | `playbook_lessons` | Lessons: text, scope, source label, approved by, status |
 | `fleet_stats` | Counts per event type across laptops, per day |
@@ -580,7 +604,7 @@ Decided 11/30:
 | 1 | Collector loop (every 60 s, Neon touched only when there is something new; lab: in a PowerShell window) | Done |
 | 2 | Rules and grouping | Done |
 | 3 | Device checks (health per device) | Done |
-| 4 | Investigation agent, with laptop memory | Done (4a–4e); 4f, fixed test cases, later (docs/agent.md) |
+| 4 | Investigation agent, with device memory | Done (4a–4e); 4f, fixed test cases, later (docs/agent.md) |
 | 5 | (merged into 4) | |
 | 6 | Chat agent | Built (terminal, nothing stored); `search_vulnerable` later |
 | 7 | Action runner (delete its task copy only after the collector has saved the run's events) | Built: full scan, database update; third-party updates need a licence |

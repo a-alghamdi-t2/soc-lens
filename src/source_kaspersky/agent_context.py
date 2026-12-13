@@ -3,7 +3,7 @@
 For one alert (on its subject device):
 - the device header, with its health checks
 - the open alerts on the device
-- laptop memory: counters (code, exact) and facts
+- device memory: counters (code, exact) and facts
 - the events to review: one JSON object per event (or per folded group of identical repeats), our field
   names, times in the display time zone, KES "Key: value" text as `details`, nothing empty, and nothing
   that is the same for the whole device (that is in the header)
@@ -23,6 +23,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from soc_core.agent_settings import AgentSettings
+from soc_core.incident_settings import load_incident_settings
 from soc_core.memory import Fact, active_facts
 from source_kaspersky.field_guide import own_action_sql
 from source_kaspersky.health import evaluate, load_settings as load_health_settings
@@ -37,14 +38,18 @@ KSC_STATUS = {0: "OK", 1: "Critical", 2: "Warning"}
 SEVERITY = {1: "Info", 2: "Warning", 3: "Error", 4: "Critical"}
 
 
-def agent_severity(value: int | None) -> str:
-    """"agent severity: 3 of 4", or "agent severity: not reviewed yet"."""
-    return f"agent severity: {value} of 4" if value else "agent severity: not reviewed yet"
+def alert_extra(alias: str) -> str:
+    """SQL columns for alert_severities: was it reviewed, and its incident (12/13: no agent severity)."""
+    return (f"EXISTS (SELECT 1 FROM verdicts v WHERE v.alert_id = {alias}.id) AS reviewed, "
+            f"(SELECT ia.incident_id FROM incident_alerts ia WHERE ia.alert_id = {alias}.id) AS incident_id")
 
 
 def alert_severities(row: dict[str, Any]) -> str:
-    """Both severities of an alert, labelled: Kaspersky's and the agent's (Decided 11/29)."""
-    return f"{kaspersky_severity(row['vendor_severity'])}; {agent_severity(row['agent_severity'])}"
+    """An alert's Kaspersky severity, whether the agent reviewed it, and its incident."""
+    parts = [kaspersky_severity(row["vendor_severity"]), "reviewed" if row.get("reviewed") else "not reviewed yet"]
+    if row.get("incident_id"):
+        parts.append(f"in INC-{row['incident_id']}")
+    return "; ".join(parts)
 
 
 def kaspersky_severity(value: int | None) -> str:
@@ -87,11 +92,32 @@ def select_alert_events(conn: psycopg.Connection, alert_id: int) -> list[dict[st
 def open_alerts(conn: psycopg.Connection, instance: str, device_key: str) -> list[dict[str, Any]]:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT id, rule_id, vendor_severity, agent_severity, title, event_count, first_seen, last_seen, details FROM alerts "
+            f"SELECT id, rule_id, vendor_severity, {alert_extra('alerts')}, title, event_count, first_seen, last_seen, "
+            "details FROM alerts "
             "WHERE source = %s AND source_instance = %s AND status = 'open' AND %s = ANY(device_ids) "
             "ORDER BY first_seen",
             (SOURCE, instance, device_key),
         )
+        return cur.fetchall()
+
+
+def incidents_for(conn: psycopg.Connection, instance: str, alert_id: int | None, limit: int = 30) -> list[dict[str, Any]]:
+    """Open incidents across the fleet (newest first), and the alert's own incident even if closed, with what
+    their alerts are about (types, threat names, file hashes), so the agent can tell if this alert belongs."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT i.id, i.title, i.level, i.level_by, i.status, i.device_names, i.alert_count, i.first_seen, i.last_seen, "
+            "EXISTS (SELECT 1 FROM incident_alerts o WHERE o.incident_id = i.id AND o.alert_id = %(a)s) AS has_this, "
+            "(SELECT array_agg(DISTINCT a.type_name) FROM incident_alerts ia JOIN alerts a ON a.id = ia.alert_id "
+            " WHERE ia.incident_id = i.id) AS types, "
+            "(SELECT array_agg(DISTINCT x) FROM incident_alerts ia JOIN alerts a ON a.id = ia.alert_id, "
+            " jsonb_array_elements_text(COALESCE(a.details->'threat_names', '[]')) x WHERE ia.incident_id = i.id) AS threats, "
+            "(SELECT array_agg(DISTINCT x) FROM incident_alerts ia JOIN alerts a ON a.id = ia.alert_id, "
+            " jsonb_array_elements_text(COALESCE(a.details->'sha256', '[]')) x WHERE ia.incident_id = i.id) AS sha256 "
+            "FROM incidents i WHERE i.source = %(s)s AND i.source_instance = %(n)s AND (i.status = 'open' OR i.id IN "
+            "(SELECT incident_id FROM incident_alerts WHERE alert_id = %(a)s)) "
+            "ORDER BY (i.id IN (SELECT incident_id FROM incident_alerts WHERE alert_id = %(a)s)) DESC, i.last_seen DESC "
+            "NULLS LAST LIMIT %(l)s", {"a": alert_id, "s": SOURCE, "n": instance, "l": limit})
         return cur.fetchall()
 
 
@@ -262,6 +288,8 @@ class AgentContext:
     tz: ZoneInfo
     now: datetime
     contact_limit_days: float = 3  # the "Network Agent in contact" health check's limit
+    incidents: list[dict[str, Any]] = field(default_factory=list)
+    level_names: list[str] = field(default_factory=lambda: ["Low", "Medium", "High", "Critical"])
     event_ids: set[int] = field(init=False)
 
     def __post_init__(self):
@@ -281,7 +309,29 @@ class AgentContext:
         return f"{seconds / 86400:.1f} days ago"
 
     def render(self) -> str:
-        return "\n\n".join([self._header(), self._alerts(), self._memory(), self._events()])
+        return "\n\n".join([self._header(), self._alerts(), self._incidents(), self._memory(), self._events()])
+
+    def _incidents(self) -> str:
+        own = next((i for i in self.incidents if i["has_this"]), None)
+        lines = ["## Incidents (open ones across all devices)",
+                 f"The alert under review is in INC-{own['id']} ({own['status']})." if own
+                 else "The alert under review is not in an incident."]
+        for i in self.incidents:
+            level = f"{i['level']} {self.level_names[i['level'] - 1]}"
+            by = "the agent" if i["level_by"] == "agent" else "a person"
+            parts = [f"INC-{i['id']} [{level} (set by {by}), {i['status']}]: {i['title']}",
+                     f"devices: {', '.join(i['device_names']) or 'none'}", f"{i['alert_count']} alerts",
+                     f"{self.t(i['first_seen'])} to {self.t(i['last_seen'])}"]
+            if i["types"]:
+                parts.append(f"types: {', '.join(i['types'][:5])}")
+            if i["threats"]:
+                parts.append(f"threats: {', '.join(i['threats'][:5])}")
+            if i["sha256"]:
+                parts.append(f"sha256: {', '.join(i['sha256'][:3])}")
+            lines.append(" | ".join(parts) + ("  <- this alert" if i["has_this"] else ""))
+        if not self.incidents:
+            lines.append("No open incidents.")
+        return "\n".join(lines)
 
     def _header(self) -> str:
         lines = [f"## Device (as KSC knows it now, {self.t(self.now)})", f"All times are {self.tz.key} time."]
@@ -325,7 +375,7 @@ class AgentContext:
         c = self.counters
         f = lambda k: "/".join(str(n) for n in c[k])
         lines = [
-            "## Laptop memory",
+            "## Device memory of this device (DATA)",
             f"Counters (last 7 / 30 / 90 days): detections {f('detections')}; alerts {f('alerts')} "
             f"(open now {c['open_alerts'][0]}); update failures {f('update_failures')}; "
             f"Kaspersky Critical {f('kaspersky_critical')}",
@@ -361,6 +411,7 @@ def build_context(conn: psycopg.Connection, instance: str, device_key: str, even
     health = evaluate(device, health_settings, now) if device else None
     contact_check = health_settings.checks.get("agent_in_contact")
     contact_limit = contact_check.params.get("agent_contact_max_age_days", 3) if contact_check else 3
+    levels = [lv.name for lv in load_incident_settings(conn).levels]
     return AgentContext(
         device_key=device_key, device=device, health=health,
         alerts=open_alerts(conn, instance, device_key),
@@ -368,6 +419,7 @@ def build_context(conn: psycopg.Connection, instance: str, device_key: str, even
         facts=active_facts(conn, SOURCE, instance, device_key, now),
         events=events, trigger=trigger, alert_id=alert_id,
         tz=ZoneInfo(settings.display_timezone), now=now, contact_limit_days=contact_limit,
+        incidents=incidents_for(conn, instance, alert_id), level_names=levels,
     )
 
 

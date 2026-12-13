@@ -71,10 +71,10 @@ def test_alert_context(lab):
     assert ctx.event_ids == {e["id"] for e in events} and len(events) == 12  # the same file 3 times: one alert
     assert "LAB-PC01 (device id 1a41bdf4-4735-48a1-b8f4-eca8ec3f6d2c)" in text
     assert "Health: 100% (8 checks). Failed: none" in text
-    assert (f"#{zip_scan} threat (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
+    assert (f"#{zip_scan} threat (Kaspersky severity: Critical = 4 of 4; not reviewed yet): "
             "EICAR-Test-File on LAB-PC01 (removed)") in text
     assert "<- this run" in text
-    assert ("event (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
+    assert ("event (Kaspersky severity: Critical = 4 of 4; not reviewed yet): "
             "Error verifying application databases and modules on LAB-PC01") in text  # its other open alerts
     assert ('"type": "GNRL_EV_OBJECT_DELETED", "name": "Object deleted", "kaspersky_severity": "Warning (2 of 4)", '
             '"product": "KES"') in text

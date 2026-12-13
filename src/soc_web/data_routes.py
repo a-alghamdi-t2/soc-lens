@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from source_kaspersky.schema import utc_now
 
-from . import event_types, views
+from . import event_types, incident_views, views
 from .app import db, me, need_ability, need_page
 from .ask import AskError, Conversations, ask
 from .users import User
@@ -57,7 +57,7 @@ def get_dashboard(request: Request, _: User = Depends(need_page("dashboard")), c
 def get_counts(request: Request, user: User = Depends(me), conn: psycopg.Connection = Depends(db)):
     """Small numbers for the menu: open alerts, actions waiting and new event types, only for what the person may open."""
     return views.menu_counts(conn, request.app.state.instance, user.can_open("alerts"), user.can_open("actions"),
-                             user.sees_settings())
+                             user.sees_settings(), user.can_open("incidents"))
 
 
 @router.post("/ask")
@@ -86,6 +86,7 @@ def get_alert(alert_id: int, request: Request, _: User = Depends(need_page("aler
               conn: psycopg.Connection = Depends(db)):
     out = views.alert_detail(conn, _instance(request), alert_id)
     out["ignore"] = event_types.ignore_counts(conn, _instance(request), out)
+    out["incident"] = incident_views.alert_incident(conn, _instance(request), alert_id)
     return out
 
 

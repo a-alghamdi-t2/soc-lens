@@ -13,6 +13,7 @@ Words used below:
 |---|---|
 | What we collect | `events`, `devices`, `checkpoints` |
 | Alerts | `alerts`, `alert_events`, `event_types`, `event_type_ignores` |
+| Incidents | `incidents`, `incident_alerts`, `incident_suggestions` |
 | Settings | `settings`, `settings_changes` |
 | Investigation agent | `agent_runs`, `verdicts`, `tool_calls`, `device_facts`, `device_fact_history` (`sweep_findings` and `device_reviews` were dropped with the sweeps by migration 0004, 12/10) |
 | Actions | `actions` |
@@ -90,10 +91,12 @@ Bookmarks: how far a reader has got.
 
 ---
 
+Index `events_happened` (migration 0008): `(source_instance, COALESCE(occurred_at, registered_at) DESC, id DESC)`, for the Events page.
+
 ## Alerts (since 12/13, migration 0005)
 
 ### alerts
-Events grouped per device and event type (threats: per device and file). No severity of our own: Kaspersky's and the agent's.
+Events grouped per device and event type (threats: per device and file). Kaspersky's severity only (12/13): the agent's judgement is its incident decision.
 
 | Column | Meaning |
 |---|---|
@@ -103,7 +106,6 @@ Events grouped per device and event type (threats: per device and file). No seve
 | type_key / type_name | The event type (`event_types.type_key`) of its first event, and its name |
 | title | Worked out from its events, e.g. "EICAR-Test-File on LAB-PC01 (removed)" |
 | vendor_severity | Kaspersky's highest severity among its events (1–4) |
-| agent_severity | The agent's judgement from its latest review (1–4); empty = not reviewed |
 | status | open or closed. An open alert takes every later match; after closing, a new one opens |
 | device_ids / device_names | The device |
 | first_seen / last_seen, event_count, details | Its first and last event, how many, extra facts from the rule |
@@ -130,6 +132,29 @@ One row per event type seen, with its switches (Settings → Event types).
 "Always ignore" on one device: (`type_key`, `device_id`, `device_name`, `created_by`, `created_at`). Events of that type on that device make no alert.
 
 The old `incidents`, `incident_events`, `rule_notifications` and `notification_events` were removed or renamed by migration 0005. `verdicts`, `agent_runs`, `actions` and `resolve_suggestions` now have `alert_id`.
+
+## Incidents (since 12/13, migration 0006)
+
+### incidents
+Real security problems, each holding one or more alerts (keys INC-3).
+
+| Column | Meaning |
+|---|---|
+| id, source, source_instance | The incident |
+| title / reason | Its title, and why it is an incident (the agent's or the person's words) |
+| level / level_by | 1 Low, 2 Medium, 3 High, 4 Critical (names in Settings → Incident agent); 'agent' or the person who set it |
+| status, closed_at / closed_by / close_note | open or closed, and who closed it, when, why |
+| created_by | 'agent' or a person's email |
+| device_ids / device_names, first_seen / last_seen, alert_count | From its alerts |
+| created_at / updated_at | When opened; last changed |
+
+### incident_alerts
+Which alerts are in which incident (`incident_id`, `alert_id` unique: one incident per alert, `added_by`, `reason`, `run_id`, `added_at`).
+
+### incident_suggestions
+"Suggest" mode: what the agent would do, waiting for a person (`alert_id`, `incident_id` to join or NULL for a new one, `title`, `level`, `reason`, `status` pending/accepted/dismissed, `decided_by`, `decided_at`).
+
+`verdicts.incident` holds the agent's decision with each review: `{is_incident, reason, level, join_incident, title}`.
 
 ## Settings
 
@@ -225,7 +250,7 @@ The review bookmark (moved by code only, with a saved answer).
 | reviewed_at | When it moved |
 
 ### device_facts
-Laptop memory: notes about a device for future reviews.
+Device memory: notes about a device for future reviews.
 
 | Column | Meaning |
 |---|---|

@@ -142,10 +142,11 @@ def device_detail(conn, instance: str, device_id: str, now: datetime) -> dict[st
 
 # ---------- alerts ----------
 
-_ALERT_COLS = ("id, rule_id, type_key, type_name, title, vendor_severity, agent_severity, status, device_ids, device_names, "
+_ALERT_COLS = ("id, rule_id, type_key, type_name, title, vendor_severity, status, device_ids, device_names, "
                   "first_seen, last_seen, event_count, details, closed_at, closed_by, close_note, "
                   "EXISTS (SELECT 1 FROM resolve_suggestions s WHERE s.alert_id = alerts.id AND s.status = 'open') "
-                  "AND status = 'open' AS looks_resolved")
+                  "AND status = 'open' AS looks_resolved, "
+                  "(SELECT ia.incident_id FROM incident_alerts ia WHERE ia.alert_id = alerts.id) AS incident_id")
 _EVENT_COLS = ("id, source_event_id, occurred_at, registered_at, event_type, event_name, vendor_severity, description, "
                "subject_device_id, subject_device_name, object_name, threat_name, sha256, task_name, user_name")
 
@@ -162,10 +163,18 @@ def _event(row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def menu_counts(conn, instance: str | None, alerts: bool, actions: bool, settings: bool = False) -> dict[str, int | None]:
-    """The sidebar numbers. `new_types`: event types nobody has looked at yet (Settings -> Event types)."""
+def menu_counts(conn, instance: str | None, alerts: bool, actions: bool, settings: bool = False,
+                incidents: bool = False) -> dict[str, int | None]:
+    """The sidebar numbers. `new_types`: event types nobody has looked at yet (Settings -> Event types).
+    `incidents_open` and the agent's waiting incident suggestions ("suggest" mode)."""
     if not instance:
-        return {"alerts_open": None, "actions_waiting": None, "new_types": None, "last_event_saved": None}
+        return {"alerts_open": None, "actions_waiting": None, "new_types": None, "incidents_open": None,
+                "incident_suggestions": None, "last_event_saved": None}
+    inc_open = conn.execute("SELECT count(*) FROM incidents WHERE source = %s AND source_instance = %s "
+                            "AND status = 'open'", (SOURCE, instance)).fetchone()[0] if incidents else None
+    inc_sug = conn.execute("SELECT count(*) FROM incident_suggestions s JOIN alerts a ON a.id = s.alert_id "
+                           "WHERE s.status = 'pending' AND a.source = %s AND a.source_instance = %s",
+                           (SOURCE, instance)).fetchone()[0] if incidents else None
     new = conn.execute("SELECT count(*) FROM event_types WHERE source = %s AND source_instance = %s AND NOT seen",
                        (SOURCE, instance)).fetchone()[0] if settings else None
     inc = conn.execute("SELECT count(*) FROM alerts WHERE source = %s AND source_instance = %s AND status = 'open'",
@@ -174,7 +183,8 @@ def menu_counts(conn, instance: str | None, alerts: bool, actions: bool, setting
                        (SOURCE, instance)).fetchone()[0] if actions else None
     saved = conn.execute("SELECT updated_at FROM checkpoints WHERE source = %s AND source_instance = %s AND stream = 'events'",
                          (SOURCE, instance)).fetchone()
-    return {"alerts_open": inc, "actions_waiting": act, "new_types": new,
+    return {"alerts_open": inc, "actions_waiting": act, "new_types": new, "incidents_open": inc_open,
+            "incident_suggestions": inc_sug,
             "last_event_saved": _iso(saved[0]) if saved else None}
 
 
@@ -243,7 +253,7 @@ def alert_detail(conn, instance: str, alert_id: int) -> dict[str, Any]:
     events = _rows(conn, f"SELECT {', '.join('e.' + c.strip() for c in _EVENT_COLS.split(','))} FROM events e "
                          "JOIN alert_events ie ON ie.event_id = e.id WHERE ie.alert_id = %s "
                          "ORDER BY COALESCE(e.occurred_at, e.registered_at), e.id LIMIT 300", (alert_id,))
-    verdicts = _rows(conn, "SELECT v.id, v.run_id, v.severity, v.summary, v.timeline, v.recommended_action, v.links, "
+    verdicts = _rows(conn, "SELECT v.id, v.run_id, v.incident, v.summary, v.timeline, v.recommended_action, v.links, "
                            "v.created_at FROM verdicts v JOIN agent_runs r ON r.id = v.run_id "
                            "WHERE v.alert_id = %s ORDER BY v.id DESC LIMIT 10", (alert_id,))
     actions = _rows(conn, f"SELECT {_ACTION_COLS} FROM actions WHERE alert_id = %s ORDER BY id DESC", (alert_id,))
@@ -406,13 +416,14 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
             checks.append({"id": check_id, "label": BY_ID[check_id].label, "passing": passing, "total": len(pairs)})
 
     inc = conn.execute(
-        "SELECT vendor_severity, agent_severity, count(*) FROM alerts "
-        "WHERE source = %s AND source_instance = %s AND status = 'open' GROUP BY 1, 2", (SOURCE, instance)).fetchall()
+        "SELECT vendor_severity, count(*) FROM alerts "
+        "WHERE source = %s AND source_instance = %s AND status = 'open' GROUP BY 1", (SOURCE, instance)).fetchall()
     by_vendor = {"1": 0, "2": 0, "3": 0, "4": 0, "none": 0}
-    by_agent = {"1": 0, "2": 0, "3": 0, "4": 0, "none": 0}
-    for vendor, agent, n in inc:
+    for vendor, n in inc:
         by_vendor[str(vendor) if vendor else "none"] += n
-        by_agent[str(agent) if agent else "none"] += n
+    incident_levels = dict(conn.execute(
+        "SELECT level, count(*) FROM incidents WHERE source = %s AND source_instance = %s AND status = 'open' "
+        "GROUP BY 1", (SOURCE, instance)).fetchall())
     recent = _rows(conn, f"SELECT {_ALERT_COLS} FROM alerts WHERE source = %s AND source_instance = %s "
                          "AND status = 'open' ORDER BY last_seen DESC LIMIT 6", (SOURCE, instance))
 
@@ -445,7 +456,9 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
         "devices": {"total": len(devices), "critical": sum(x["critical"] for x in devices),
                     "failing": sum(1 for x in devices if x["failed"]),
                     "not_reporting": sum(x["not_reporting"] for x in devices), "avg_health": avg},
-        "alerts": {"open": sum(n for *_, n in inc), "by_vendor": by_vendor, "by_agent": by_agent},
+        "alerts": {"open": sum(n for *_, n in inc), "by_vendor": by_vendor},
+        "incidents": {"open": sum(incident_levels.values()),
+                      "by_level": {str(k): incident_levels.get(k, 0) for k in (1, 2, 3, 4)}},
         "actions_pending": actions_pending,
         "agent_today": agent_today,
         "events_week": {"total": total_week,
@@ -472,7 +485,9 @@ def _agent_today(conn, instance: str, since: datetime) -> dict[str, int]:
         "(SELECT count(*) FROM fact_proposals WHERE source = %s AND source_instance = %s AND status = 'waiting'), "
         "(SELECT count(DISTINCT device_id) FROM fact_proposals WHERE source = %s AND source_instance = %s "
         "        AND status = 'waiting'), "
-        "(SELECT count(*) FROM alerts WHERE source = %s AND source_instance = %s AND status = 'open')",
-        (SOURCE, instance, since) * 2 + (SOURCE, instance) * 4).fetchone()
+        "(SELECT count(*) FROM alerts WHERE source = %s AND source_instance = %s AND status = 'open'), "
+        "(SELECT count(*) FROM incidents WHERE source = %s AND source_instance = %s AND created_by = 'agent' "
+        "        AND created_at >= %s)",
+        (SOURCE, instance, since) * 2 + (SOURCE, instance) * 4 + (SOURCE, instance, since)).fetchone()
     return {"reviews": row[0], "failed": row[1], "looks_resolved": row[2], "memory_waiting": row[3],
-            "memory_devices": row[4], "open_alerts": row[5]}
+            "memory_devices": row[4], "open_alerts": row[5], "incidents_opened": row[6]}

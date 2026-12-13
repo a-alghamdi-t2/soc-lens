@@ -139,7 +139,7 @@ def unignore_event_type(body: UnignoreBody, request: Request, user: User = Depen
 
 
 @router.put("/settings/{key}")
-def put_settings(key: Literal["health", "agent", "actions", "notifications", "collection"], value: dict[str, Any],
+def put_settings(key: Literal["health", "agent", "actions", "notifications", "collection", "incidents"], value: dict[str, Any],
                  user: User = Depends(need_settings_view), conn: psycopg.Connection = Depends(db)):
     if not user.can(SETTINGS_ABILITIES[key]):
         raise HTTPException(403, "You are not allowed to change this section.")

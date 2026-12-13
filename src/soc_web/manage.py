@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from soc_core.agent_settings import AgentSettings, load_agent_settings, save_agent_settings
 from soc_core.app_settings import set_setting
+from soc_core.incident_settings import IncidentSettings, load_incident_settings, save_incident_settings
 from source_kaspersky import actions as A
 from source_kaspersky.collector import CollectionSettings, load_collection_settings, save_collection_settings, start_of_today
 from source_kaspersky.health import BY_ID, CHECKS, HealthSettings, default_settings
@@ -153,6 +154,7 @@ def settings_all(conn) -> dict[str, Any]:
         "notifications": {"value": N.load_notify_settings(conn).model_dump(mode="json"),
                           "recipients": {"incident": N.recipients(conn, "incident"), "weekly": N.recipients(conn, "weekly")}},
         "collection": {"value": load_collection_settings(conn).model_dump(mode="json")},
+        "incidents": {"value": load_incident_settings(conn).model_dump(), "defaults": IncidentSettings().model_dump()},
     }
 
 
@@ -172,6 +174,8 @@ def save(conn, key: str, value: dict[str, Any], by: str, now=None) -> dict[str, 
             N.save_notify_settings(conn, {k: v for k, v in value.items() if k != "incidents_since"}, by, now)
         elif key == "actions":
             set_setting(conn, "actions", A.ActionSettings.model_validate(value).model_dump(), by)
+        elif key == "incidents":
+            save_incident_settings(conn, IncidentSettings.model_validate(value), by)
         elif key == "collection":
             settings = CollectionSettings.model_validate(value)
             if settings.events_from is not None and settings.events_from < start_of_today(now or datetime.now(timezone.utc)):
@@ -186,10 +190,10 @@ def save(conn, key: str, value: dict[str, Any], by: str, now=None) -> dict[str, 
 
 # ---------- change log ----------
 
-KINDS = {"settings": "key NOT LIKE '%%:%%' AND key <> 'action_prefix'", "users": "key LIKE 'user:%%'", "alerts": "(key LIKE 'alert:%%' OR key LIKE 'incident:%%')",
+KINDS = {"settings": "key NOT LIKE '%%:%%' AND key <> 'action_prefix'", "users": "key LIKE 'user:%%'", "alerts": "key LIKE 'alert:%%'", "incidents": "key LIKE 'incident:%%'",
          "actions": "(key LIKE 'action:%%' OR key LIKE 'template:%%' OR key = 'action_prefix')", "devices": "key LIKE 'device:%%'",
          "event_types": "key LIKE 'event\\_type:%%'",
-         "notifications": "key LIKE 'notification:%%'", "database": "key LIKE 'database:%%'"}  # notifications: before 12/13
+         "database": "key LIKE 'database:%%'"}
 
 
 def changelog(conn: psycopg.Connection, kind: str = "all", before_id: int | None = None, q: str = "",

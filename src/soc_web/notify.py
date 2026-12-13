@@ -1,13 +1,12 @@
 """Incident emails and the weekly report (step 8e). Runs inside the web app, once a minute.
 
-PAUSED (batch 5, 12/13): incident emails are not sent until real incidents come back in batch 6 (alerts
-are not emailed). The settings below are kept for then; only the weekly report goes out now.
+Since batch 6 (12/13) the emails are about INCIDENTS only (opened by the incident agent or a person);
+alerts are never emailed.
 
 Who gets them: active people who are admins or have "Get emails", and who left their own switch on
 (Account page). Rules against flooding, all on Settings > Notifications:
 - only incidents opened after incident emails were turned on (and at most a day old);
-- Kaspersky severity at or above one level, or the agent's at or above another;
-- wait up to N minutes for the agent's review, so the email can say what the agent thinks;
+- the incident's level at or above the chosen one (Settings > Emails; High at first);
 - at most one email every N minutes: what arrives meanwhile goes into one email (up to M incidents);
 - each incident is emailed once; a failed send is tried again, at most 3 times.
 The weekly report goes out once per period, at the chosen day and hour (Asia/Riyadh).
@@ -17,13 +16,14 @@ import html
 import logging
 import threading
 from datetime import datetime, timedelta
-from typing import Any, Callable, Literal
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
 from soc_core.agent_settings import load_agent_settings
+from soc_core.incident_settings import load_incident_settings
 from soc_core.app_settings import get_setting, set_setting
 from source_kaspersky.parse import SOURCE
 
@@ -37,8 +37,7 @@ SETTING_KEY = "notifications"
 MAX_TRIES = 3
 KSEV = {1: "Info", 2: "Warning", 3: "Error", 4: "Critical"}
 KCOLOR = {1: "#8D92A3", 2: "#E5C15F", 3: "#F59E5B", 4: "#F26D6D"}
-ACOLOR = {1: "#7C8CFF", 2: "#E5C15F", 3: "#F59E5B", 4: "#F26D6D"}
-INCIDENT_EMAILS_PAUSED = "Incident emails are paused until real incidents arrive (batch 6). Alerts are not emailed."
+LCOLOR = {1: "#7C8CFF", 2: "#E5C15F", 3: "#F59E5B", 4: "#F26D6D"}  # incident levels, as the web app shows them
 ACTION = {"none": "No action needed", "full_scan": "Run a full scan", "update_databases": "Update the databases",
           "contact_user": "Contact the user", "check_with_it": "Check with IT"}
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -49,11 +48,7 @@ class NotifySettings(BaseModel):
 
     incidents_on: bool = False
     incidents_since: datetime | None = None  # set when turned on: older incidents are never emailed
-    # "rules" stays accepted for settings saved before 12/03; our rules make notifications now, never emailed
-    sources: list[Literal["rules", "kaspersky", "agent"]] = ["kaspersky", "agent"]
-    min_kaspersky_severity: int = Field(4, ge=0, le=4)  # 0 = Kaspersky's severity alone never sends
-    min_agent_severity: int = Field(3, ge=0, le=4)      # 0 = the agent's severity alone never sends
-    wait_for_review_minutes: int = Field(15, ge=0, le=240)
+    min_level: int = Field(3, ge=1, le=4)  # incidents at this level or above are emailed (3 = High)
     min_minutes_between: int = Field(10, ge=0, le=1440)
     max_per_email: int = Field(10, ge=1, le=50)
     weekly_on: bool = False
@@ -61,9 +56,14 @@ class NotifySettings(BaseModel):
     weekly_hour: int = Field(8, ge=0, le=23)
 
 
+# Keys of the alert emails before 12/13 (migration 0006 removes them; loading leaves them out too).
+REMOVED = ("sources", "min_kaspersky_severity", "min_agent_severity", "wait_for_review_minutes")
+
+
 def load_notify_settings(conn) -> NotifySettings:
     value = get_setting(conn, SETTING_KEY)
-    return NotifySettings() if value is None else NotifySettings.model_validate(value)
+    return NotifySettings() if value is None else NotifySettings.model_validate(
+        {k: v for k, v in value.items() if k not in REMOVED})
 
 
 def save_notify_settings(conn, value: dict[str, Any], by: str, now: datetime) -> NotifySettings:
@@ -104,6 +104,88 @@ def _send_all(web: WebSettings, people: list[dict[str, str]], subject: str, rend
     return sent, errors
 
 
+# ---------- incident emails ----------
+
+def due_incidents(conn, instance: str, s: NotifySettings, now: datetime) -> list[dict[str, Any]]:
+    if not s.incidents_on:
+        return []
+    since = max(s.incidents_since or now, now - timedelta(days=1))
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT i.id, i.title, i.level, i.reason, i.device_names, i.alert_count, i.first_seen, i.last_seen, "
+            "i.created_by, i.created_at FROM incidents i "
+            "WHERE i.source = %s AND i.source_instance = %s AND i.status = 'open' AND i.created_at >= %s "
+            "AND i.level >= %s "
+            "AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.kind = 'incident' AND i.id = ANY(n.incident_ids) "
+            "                AND n.status IN ('sent', 'no_recipients')) "
+            "AND (SELECT count(*) FROM notifications n WHERE n.kind = 'incident' AND i.id = ANY(n.incident_ids) "
+            "     AND n.status = 'failed') < %s "
+            "ORDER BY i.level DESC, i.created_at", (SOURCE, instance, since, s.min_level, MAX_TRIES))
+        return cur.fetchall()
+
+
+def incident_email(incidents: list[dict[str, Any]], levels: list[str], base_url: str, tz: ZoneInfo,
+                   name: str) -> tuple[str, str, str]:
+    """Subject, plain text and HTML for one email about one or more incidents."""
+    e, f = html.escape, mail.FONT
+    n = len(incidents)
+    subject = (f"[soc-lens] INC-{incidents[0]['id']} {levels[incidents[0]['level'] - 1]}: {incidents[0]['title']}"
+               if n == 1 else f"[soc-lens] {n} new incidents")
+    cards, lines = [], []
+    for i in incidents:
+        url = f"{base_url}/incidents?status=all&id={i['id']}"
+        level = levels[i["level"] - 1]
+        seen = (i["last_seen"] or i["created_at"]).astimezone(tz)
+        when = f"{seen.day} {seen:%b, %H:%M}"
+        devices = ", ".join(i["device_names"]) or "No device"
+        who = "the incident agent" if i["created_by"] == "agent" else i["created_by"]
+        why = (f'<div style="margin-top:14px;padding:12px 14px;border-left:2px solid {mail.ACCENT};background:#151827;'
+               f'border-radius:0 8px 8px 0;font:13.5px/1.6 {f};color:{mail.SOFT}"><div style="font:600 12px {f};'
+               f'color:{mail.TEXT};padding-bottom:4px">Why it is an incident</div>{e(i["reason"])}</div>') if i["reason"] else ""
+        cards.append(f"""
+<tr><td style="padding:0 0 12px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:{mail.BG};border:1px solid {mail.BORDER};border-radius:10px">
+<tr><td style="padding:16px 18px">
+<div style="font:12px 'JetBrains Mono',Consolas,monospace;color:{mail.FAINT};padding-bottom:6px">INC-{i['id']}</div>
+<div style="font:600 15px/1.4 {f};color:{mail.TEXT};padding-bottom:4px">{e(i['title'])}</div>
+<div style="font:12.5px/1.5 {f};color:{mail.MUTED};padding-bottom:14px">{e(devices)}, {i['alert_count']} alert{'' if i['alert_count'] == 1 else 's'}, {e(when)}. Opened by {e(who)}.</div>
+<table role="presentation" cellspacing="0" cellpadding="0"><tr>{_sev("Level", level, LCOLOR[i['level']])}</tr></table>
+{why}
+<div style="padding-top:14px"><a href="{e(url)}" style="font:600 13px {f};color:{mail.ACCENT};text-decoration:none">Open in soc-lens</a></div>
+</td></tr></table>
+</td></tr>""")
+        lines.append(f"INC-{i['id']} [{level}] {i['title']}\n  {devices}, {i['alert_count']} alerts, {when}. "
+                     f"Opened by {who}." + (f"\n  Why: {i['reason']}" if i["reason"] else "") + f"\n  {url}")
+    title = "New incident" if n == 1 else f"{n} new incidents"
+    intro = f"Hello {e(name)}, soc-lens has {'a new incident' if n == 1 else f'{n} new incidents'} for you."
+    body = f'<tr><td><table role="presentation" width="100%" cellspacing="0" cellpadding="0">{"".join(cards)}</table></td></tr>'
+    after = "You get this because you can get emails in soc-lens. Turn them off on your account page."
+    text = f"Hello {name},\n\n" + "\n\n".join(lines) + "\n\n" + after + "\n"
+    return subject, text, mail._layout(title, intro, None, None, after, body=body, width=600)
+
+
+def incident_step(conn, instance: str, web: WebSettings, s: NotifySettings, now: datetime, send=None) -> dict:
+    send = send or mail.send
+    last = conn.execute("SELECT max(created_at) FROM notifications WHERE kind = 'incident' AND status = 'sent'").fetchone()[0]
+    if s.min_minutes_between and last and now - last < timedelta(minutes=s.min_minutes_between):
+        return {"waiting": True}
+    due = due_incidents(conn, instance, s, now)[: s.max_per_email]
+    if not due:
+        return {"sent": 0}
+    ids = [i["id"] for i in due]
+    levels = [lv.name for lv in load_incident_settings(conn).levels]
+    tz = ZoneInfo(load_agent_settings(conn).display_timezone)
+    base = web.public_url
+    people = recipients(conn, "incident")
+    subject = incident_email(due, levels, base, tz, "")[0]
+    if not people:
+        _record(conn, "incident", subject, "no_recipients", [], ids)
+        return {"sent": 0, "no_recipients": ids}
+    sent, errors = _send_all(web, people, subject, lambda name: incident_email(due, levels, base, tz, name)[1:], send)
+    _record(conn, "incident", subject, "sent" if sent else "failed", sent, ids, error="; ".join(errors) or None)
+    return {"sent": len(sent), "incidents": ids, "errors": errors}
+
+
 def _sev(label: str, value: str, color: str) -> str:
     """A small label and value, as the web app shows severities: a coloured square, then the words."""
     f = mail.FONT
@@ -112,9 +194,8 @@ def _sev(label: str, value: str, color: str) -> str:
             f'border-radius:2px;background:{color};margin-right:7px"></span>{html.escape(value)}</div></td>')
 
 
-def _severities(vs: int | None, ag: int | None) -> str:
-    return (_sev("Kaspersky", KSEV[vs] if vs else "None", KCOLOR[vs] if vs else mail.FAINT)
-            + _sev("Agent", f"{ag}/4" if ag else "Not reviewed", ACOLOR[ag] if ag else mail.FAINT))
+def _severities(vs: int | None) -> str:
+    return _sev("Kaspersky", KSEV[vs] if vs else "None", KCOLOR[vs] if vs else mail.FAINT)
 
 
 # ---------- weekly report ----------
@@ -130,9 +211,9 @@ def weekly_period(s: NotifySettings, now: datetime, tz: ZoneInfo) -> datetime:
 def weekly_data(conn, instance: str, start: datetime, end: datetime, now: datetime) -> dict[str, Any]:
     q = lambda sql, *a: conn.execute(sql, a).fetchone()  # noqa: E731
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SELECT id, title, vendor_severity, agent_severity, device_names, status FROM alerts "
+        cur.execute("SELECT id, title, vendor_severity, device_names, status FROM alerts "
                     "WHERE source = %s AND source_instance = %s AND created_at >= %s AND created_at < %s "
-                    "ORDER BY GREATEST(COALESCE(vendor_severity, 0), COALESCE(agent_severity, 0)) DESC, created_at DESC LIMIT 5",
+                    "ORDER BY COALESCE(vendor_severity, 0) DESC, created_at DESC LIMIT 5",
                     (SOURCE, instance, start, end))
         top = cur.fetchall()
     _, pairs, contact_days = _healths(conn, instance, now)
@@ -148,6 +229,9 @@ def weekly_data(conn, instance: str, start: datetime, end: datetime, now: dateti
                       SOURCE, instance)[0],
         "events": q("SELECT count(*) FROM events WHERE source = %s AND source_instance = %s "
                     "AND collected_at >= %s AND collected_at < %s", SOURCE, instance, start, end)[0],
+        "incidents": q("SELECT count(*) FILTER (WHERE created_at >= %s AND created_at < %s), "
+                       "count(*) FILTER (WHERE closed_at >= %s AND closed_at < %s), count(*) FILTER (WHERE status = 'open') "
+                       "FROM incidents WHERE source = %s AND source_instance = %s", start, end, start, end, SOURCE, instance),
         "reviews": q("SELECT count(*) FROM agent_runs WHERE source_instance = %s AND status = 'ok' "
                      "AND started_at >= %s AND started_at < %s", instance, start, end)[0],
         "actions": q("SELECT count(*) FILTER (WHERE status = 'done'), count(*) FILTER (WHERE status = 'failed'), count(*) "
@@ -177,13 +261,14 @@ def weekly_email(d: dict[str, Any], base_url: str, tz: ZoneInfo, name: str) -> t
         f'<div style="font:12px Consolas,monospace;color:{mail.FAINT};padding-bottom:3px">ALR-{t["id"]}{" (closed)" if t["status"] == "closed" else ""}</div>'
         f'<a href="{e(base_url)}/alerts?status=all&id={t["id"]}" style="font:500 14px/1.4 {f};color:{mail.TEXT};text-decoration:none">{e(t["title"])}</a>'
         f'<div style="font:12.5px {f};color:{mail.MUTED};padding:3px 0 8px">{e(", ".join(t["device_names"]) or "No device")}</div>'
-        f'<table role="presentation" cellspacing="0" cellpadding="0"><tr>{_severities(t["vendor_severity"], t["agent_severity"])}</tr></table></td></tr>'
+        f'<table role="presentation" cellspacing="0" cellpadding="0"><tr>{_severities(t["vendor_severity"])}</tr></table></td></tr>'
         for t in d["top"]) or f'<tr><td style="padding:8px 0;font:13px {f};color:{mail.MUTED}">No alerts this week.</td></tr>'
     done, failed, asked = d["actions"]
     facts = [
         ("Devices", f"{d['devices']}, critical: {', '.join(d['critical']) or 'none'}"),
         ("Not reporting to KSC", ", ".join(d["silent"]) or "none"),
         ("Events collected", f"{d['events']:,}"),
+        ("Incidents", f"{d['incidents'][0]} opened, {d['incidents'][1]} closed, {d['incidents'][2]} open now"),
         ("Agent reviews", f"{d['reviews']} alert review{'' if d['reviews'] == 1 else 's'}"),
         ("Actions", f"{asked} requested, {done} done, {failed} failed"),
     ]
@@ -232,7 +317,8 @@ def notify_step(conn, instance: str, web: WebSettings, now: datetime, send=None)
         return {"skipped": "mail is not set up"}
     s = load_notify_settings(conn)
     out = {}
-    # incident emails: paused until batch 6 (INCIDENT_EMAILS_PAUSED)
+    if s.incidents_on:
+        out["incidents"] = incident_step(conn, instance, web, s, now, send)
     if s.weekly_on:
         out["weekly"] = weekly_step(conn, instance, web, s, now, send)
     return out
@@ -245,7 +331,14 @@ def test_email(conn, instance: str, web: WebSettings, kind: str, to: str, name: 
     if kind == "weekly":
         subject, text, body = weekly_email(weekly_data(conn, instance, now - timedelta(days=7), now, now), base, tz, name)
     else:
-        raise mail.MailError(INCIDENT_EMAILS_PAUSED)
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT id, title, level, reason, device_names, alert_count, first_seen, last_seen, created_by, "
+                        "created_at FROM incidents WHERE source = %s AND source_instance = %s "
+                        "ORDER BY created_at DESC LIMIT 1", (SOURCE, instance))
+            rows = cur.fetchall()
+        if not rows:
+            raise mail.MailError("There is no incident yet to show in an example.")
+        subject, text, body = incident_email(rows, [lv.name for lv in load_incident_settings(conn).levels], base, tz, name)
     mail.send(web, to, "[test] " + subject, text, body)
 
 

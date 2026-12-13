@@ -11,11 +11,11 @@ def test_dashboard_numbers(db_url, data):
         d = views.dashboard(conn, INSTANCE, NOON)
     assert d["devices"] == {"total": 2, "critical": 2, "failing": 2, "not_reporting": 0, "avg_health": d["devices"]["avg_health"]}
     assert d["alerts"]["open"] == 2
-    assert d["alerts"]["by_vendor"]["4"] == 2 and d["alerts"]["by_agent"]["3"] == 2
-    assert d["actions_pending"] == 1
+    assert d["alerts"]["by_vendor"]["4"] == 2 and "by_agent" not in d["alerts"]
+    assert d["actions_pending"] == 1 and d["incidents"] == {"open": 0, "by_level": {"1": 0, "2": 0, "3": 0, "4": 0}}
     # "Agent today" (12/10): the review 30 minutes ago counts; the one 14 hours ago was yesterday (NOON is midday)
     assert d["agent_today"] == {"reviews": 1, "failed": 0, "looks_resolved": 1, "memory_waiting": 1,
-                                "memory_devices": 1, "open_alerts": 2}
+                                "memory_devices": 1, "open_alerts": 2, "incidents_opened": 0}
     assert "sweeps_today" not in d and "findings" not in d
     assert len(d["events_week"]["days"]) == 7 and 20 <= d["events_week"]["total"] <= 30
     assert sum(map(sum, d["heat"]["counts"])) == d["events_week"]["total"]
@@ -31,7 +31,7 @@ def test_alert_tabs_detail_and_search(site):
     for key in (f"ALR-{ids['threat']}", f"alr{ids['threat']}", f"#{ids['threat']}"):  # the keys the pages show
         assert [i["id"] for i in admin.get(f"/api/alerts?q={key.replace('#', '%23')}").json()["items"]] == [ids["threat"]]
     d = admin.get(f"/api/alerts/{ids['threat']}").json()
-    assert d["vendor_severity"] == 4 and d["agent_severity"] == 3 and len(d["events"]) == 2
+    assert d["vendor_severity"] == 4 and "agent_severity" not in d and len(d["events"]) == 2
     assert d["verdicts"][0]["recommended_action"] == "soc-lens: Full scan" and d["actions"][0]["status"] == "pending"
     assert d["actions"][0]["template_name"] == "soc-lens: Full scan"
     assert "findings" not in d and "finding_id" not in d["actions"][0]

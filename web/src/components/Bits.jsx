@@ -1,4 +1,4 @@
-import { AGENT_COLOR, KASPERSKY_COLOR, KASPERSKY_SEV } from '../api.js';
+import { KASPERSKY_COLOR, KASPERSKY_SEV, LEVEL_COLOR, LEVEL_NAMES } from '../api.js';
 import { Link } from 'react-router-dom';
 import Icon from './Icon.jsx';
 
@@ -12,13 +12,11 @@ export function KSev({ value }) {
 }
 
 // The agent's severity: four bars, filled up to the value, then "3/4".
-export function ASev({ value, short = false }) {
-  if (!value) return <span className="meter none" title="Not reviewed by the agent yet">{short ? '–' : 'Not reviewed'}</span>;
-  return (
-    <span className="meter" style={{ '--c': AGENT_COLOR[value] }} title={`The agent's severity: ${value} of 4`}>
-      <span>{[1, 2, 3, 4].map((n) => <b key={n} className={n <= value ? 'on' : undefined} />)}</span>{value}/4
-    </span>
-  );
+// An incident's level (batch 6): a coloured badge with the team's name for it.
+export function Level({ value, names }) {
+  if (!value) return <span className="sev none">–</span>;
+  const name = (names && names[value - 1]?.name) || LEVEL_NAMES[value - 1];
+  return <span className="sev" style={{ '--c': LEVEL_COLOR[value] }} title={`Incident level ${value} of 4`}><i />{name}</span>;
 }
 
 // An alert's event type (12/13): a threat, or the KSC event type it groups.
@@ -104,7 +102,7 @@ export function HealthRing({ score, critical, size = 132 }) {
 }
 
 // Answers from Ask soc-lens: paragraphs, bullet lists, **bold**, *italic*, `code` and simple tables. No HTML is trusted.
-// ALR-12 becomes a link when `alertHref` is given (only for people who can open the Alerts page).
+// ALR-12 and INC-3 become links when `alertHref(key)` gives an address (only for people who can open that page).
 // A <br> the model writes becomes a real line break (12/06); any other HTML stays plain text.
 function inline(text, key, alertHref, onLink) {
   const pieces = text.split(/<br\s*\/?>/i);
@@ -113,13 +111,14 @@ function inline(text, key, alertHref, onLink) {
 }
 
 function inlineParts(text, key, alertHref, onLink) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\bALR-\d+\b|(?<![\w*])\*[^*\s][^*]*\*(?![\w*]))/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\b(?:ALR|INC)-\d+\b|(?<![\w*])\*[^*\s][^*]*\*(?![\w*]))/g);
   return parts.map((p, i) => {
     const k = `${key}-${i}`;
     if (p.startsWith('**') && p.endsWith('**') && p.length > 4) return <b key={k}>{p.slice(2, -2)}</b>;
     if (p.startsWith('`') && p.endsWith('`') && p.length > 2) return <code key={k}>{p.slice(1, -1)}</code>;
-    if (/^ALR-\d+$/.test(p)) {
-      return alertHref ? <Link key={k} className="link accent" style={{ fontSize: 'inherit' }} to={alertHref(p.slice(4))} onClick={onLink}>{p}</Link> : p;
+    if (/^(ALR|INC)-\d+$/.test(p)) {
+      const to = alertHref?.(p);
+      return to ? <Link key={k} className="link accent" style={{ fontSize: 'inherit' }} to={to} onClick={onLink}>{p}</Link> : p;
     }
     if (p.length > 2 && p.startsWith('*') && p.endsWith('*')) return <i key={k}>{p.slice(1, -1)}</i>;
     return p;

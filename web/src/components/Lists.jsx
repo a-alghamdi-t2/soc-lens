@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { KASPERSKY_COLOR, ago, alrKey, plural } from '../api.js';
-import { ASev, Device, Empty, KSev, TypeTag } from './Bits.jsx';
+import { KASPERSKY_COLOR, ago, alrKey, incKey, plural } from '../api.js';
+import { Device, Empty, KSev, TypeTag } from './Bits.jsx';
 import Icon from './Icon.jsx';
 
 // ---------- alerts ----------
@@ -23,7 +23,7 @@ export function AlertTable({ items, selected, href, onPick, compact = false, sho
         <col style={{ width: 98 }} /><col style={{ width: 82 }} /><col style={{ width: 128 }} />
       </colgroup>
       <thead>
-        <tr><th>Key</th><th>Alert</th>{deviceCol && <th>Device</th>}<th>Kaspersky</th><th>Agent</th><th className="right">Updated</th></tr>
+        <tr><th>Key</th><th>Alert</th>{deviceCol && <th>Device</th>}<th>Kaspersky</th><th>Incident</th><th className="right">Updated</th></tr>
       </thead>
       <tbody>
         {items.map((i, k) => (
@@ -47,7 +47,7 @@ export function AlertTable({ items, selected, href, onPick, compact = false, sho
             </td>
             {deviceCol && <td><Device name={i.device_names.join(', ') || '–'} /></td>}
             <td><KSev value={i.vendor_severity} /></td>
-            <td><ASev value={i.agent_severity} short /></td>
+            <td>{i.incident_id ? <span className="tag-inc" title="Part of this incident">{incKey(i.incident_id)}</span> : <span className="faint">–</span>}</td>
             <td className="when" title={i.last_seen}>{ago(i.last_seen)}</td>
           </tr>
           </Fragment>

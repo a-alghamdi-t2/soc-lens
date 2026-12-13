@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ago, api, alrKey, hasAbility, plural, refreshCounts, when } from '../api.js';
+import { ago, api, alrKey, hasAbility, incKey, plural, refreshCounts, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { ASev, Device, KSev, PageHead, TypeTag } from '../components/Bits.jsx';
+import { Device, KSev, Level, PageHead, TypeTag } from '../components/Bits.jsx';
+import { SuggestionCard } from './Incidents.jsx';
 import Confirm from '../components/Confirm.jsx';
 import { EventTimeline, AlertTable } from '../components/Lists.jsx';
 import { Clamp, Fold, Rec, Steps } from '../components/Detail.jsx';
@@ -15,6 +16,72 @@ import Pager from '../components/Pager.jsx';
 import { toast } from '../components/Toast.jsx';
 
 const STATUSES = [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']];
+
+// The alert's incident (batch 6): where it is, what the agent decided, and "Move to incident".
+function IncidentPart({ alert, canManage, onChanged }) {
+  const inc = alert.incident;
+  const [moving, setMoving] = useState(null); // { target: 'new' | id, title, level, reason }
+  if (!inc) return null;
+  const d = inc.decision;
+  const levels = inc.levels;
+  async function move() {
+    try {
+      const body = moving.target === 'new' ? { title: moving.title, level: Number(moving.level), reason: moving.reason }
+        : { incident_id: Number(moving.target), reason: moving.reason };
+      const r = await api(`/alerts/${alert.id}/incident`, { method: 'POST', body });
+      setMoving(null); onChanged(); refreshCounts();
+      toast('Moved to an incident', `${alrKey(alert.id)} is in ${incKey(r.id)}: ${r.title}.`);
+    } catch (err) { toast.error("Couldn't move it", err.message); }
+  }
+  const choices = inc.choices.filter((c) => c.id !== inc.current?.id);
+  return (
+    <div className="section">
+      <h3><Icon name="shield" size={14} color="var(--accent)" />Incident</h3>
+      {inc.current ? (
+        <div className="row" style={{ gap: 10 }}>
+          <Link className="key link" to={`/incidents?status=all&id=${inc.current.id}`}>{incKey(inc.current.id)}</Link>
+          <Link className="grow ell link-plain" to={`/incidents?status=all&id=${inc.current.id}`}>{inc.current.title}</Link>
+          <Level value={inc.current.level} names={levels} />
+          {inc.current.status === 'closed' && <span className="status"><i style={{ background: 'var(--ok)' }} />Closed</span>}
+        </div>
+      ) : <p className="hint" style={{ margin: 0 }}>Not part of an incident.</p>}
+      {d && (
+        <p className="small soft" style={{ margin: '8px 0 0' }}>
+          <b>The agent:</b> {d.is_incident ? `an incident${d.level ? ` (${levels[d.level - 1]?.name})` : ''}` : 'not an incident'}. {d.reason}
+        </p>
+      )}
+      {inc.suggestion && <div style={{ marginTop: 8 }}><SuggestionCard s={inc.suggestion} levels={levels} canManage={canManage} onDone={onChanged} /></div>}
+      {canManage && (
+        <div style={{ marginTop: 10 }}>
+          <button type="button" className="btn sm" onClick={() => setMoving({ target: choices.length ? String(choices[0].id) : 'new', title: alert.title, level: d?.level || 2, reason: '' })}>
+            <Icon name="shield" size={13} />{inc.current ? 'Move to another incident' : 'Move to incident'}
+          </button>
+        </div>
+      )}
+      {moving && (
+        <Confirm title="Move to incident" yes={moving.target === 'new' ? 'Open the incident' : 'Move it'} onYes={move} onNo={() => setMoving(null)}
+          text={`${alrKey(alert.id)} becomes part of ${moving.target === 'new' ? 'a new incident' : incKey(moving.target)}. The change is in the change log.`}>
+          <div className="col" style={{ gap: 8 }}>
+            <label className="sr-only" htmlFor="mv-target">Incident</label>
+            <select id="mv-target" className="input" value={moving.target} onChange={(e) => setMoving({ ...moving, target: e.target.value })}>
+              <option value="new">A new incident</option>
+              {choices.map((c) => <option key={c.id} value={c.id}>{incKey(c.id)} · {levels[c.level - 1]?.name} · {c.title}</option>)}
+            </select>
+            {moving.target === 'new' && (
+              <div className="row" style={{ gap: 8 }}>
+                <input className="input grow" value={moving.title} maxLength={300} aria-label="Title" placeholder="Title" onChange={(e) => setMoving({ ...moving, title: e.target.value })} />
+                <select className="input" style={{ width: 130 }} aria-label="Level" value={moving.level} onChange={(e) => setMoving({ ...moving, level: e.target.value })}>
+                  {levels.map((lv) => <option key={lv.n} value={lv.n}>{lv.name}</option>)}
+                </select>
+              </div>
+            )}
+            <input className="input" value={moving.reason} maxLength={2000} aria-label="Why (optional)" placeholder="Why? Optional, shown on the incident" onChange={(e) => setMoving({ ...moving, reason: e.target.value })} />
+          </div>
+        </Confirm>
+      )}
+    </div>
+  );
+}
 
 function Detail({ id, onChanged, onClose }) {
   const { user } = useAuth();
@@ -70,7 +137,6 @@ function Detail({ id, onChanged, onClose }) {
           <span className="key">{alrKey(i.id)}</span>
           {isOpen ? <span className="badge accent"><span className="dot" />Open</span> : <span className="badge ok"><span className="dot" />Closed</span>}
           <KSev value={i.vendor_severity} />
-          <ASev value={i.agent_severity} short />
         </div>
         <h2 className="d-title">{i.title}</h2>
         <div className="pop-meta">
@@ -78,6 +144,9 @@ function Detail({ id, onChanged, onClose }) {
           {i.device_names.length > 0 && <Device name={i.device_names.join(', ')} size={13} />}
           <span><Icon name="clock" size={13} />{range}</span>
           <span><Icon name="events" size={13} />{plural(i.event_count, 'event')}</span>
+          {user.pages.includes('events') && i.device_ids.length === 1 && i.type_key && (
+            <Link className="link accent" to={`/events?device=${encodeURIComponent(i.device_ids[0])}&type=${encodeURIComponent(i.type_key)}&range=30d`}>See these events</Link>
+          )}
         </div>
       </div>
 
@@ -123,6 +192,8 @@ function Detail({ id, onChanged, onClose }) {
         </div>
       )}
       {!v && <div className="section"><p className="hint">The agent hasn't reviewed this alert yet.</p></div>}
+
+      <IncidentPart alert={i} canManage={hasAbility(user, 'manage_incidents')} onChanged={() => { reload(); onChanged(); }} />
 
       {i.actions.length > 0 && (
         <div className="section">

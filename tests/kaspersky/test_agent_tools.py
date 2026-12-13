@@ -72,7 +72,7 @@ def test_get_device_lists_every_check(env):
 def test_get_alerts(env):
     text = call(env, "get_alerts", device="LAB-PC01")
     assert "Alerts for LAB-PC01 (any): 5" in text  # two update errors, a task warning, a licence notice, EICAR
-    assert ("open (Kaspersky severity: Critical = 4 of 4; agent severity: not reviewed yet): "
+    assert ("open (Kaspersky severity: Critical = 4 of 4; not reviewed yet): "
             "EICAR-Test-File on LAB-PC01") in text and "Error verifying application databases" in text
     assert "Alerts for LAB-PC01 (any, since 2026-11-26): 0" in call(env, "get_alerts", device=LAB_PC01,
                                                                        since="2026-11-26")

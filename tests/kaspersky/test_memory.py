@@ -1,4 +1,4 @@
-"""Laptop memory: facts, their history, locking, expiry. Needs TEST_DATABASE_URL (conftest.py)."""
+"""Device memory: facts, their history, locking, expiry. Needs TEST_DATABASE_URL (conftest.py)."""
 
 import os
 from datetime import datetime, timedelta, timezone

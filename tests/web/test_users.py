@@ -75,7 +75,7 @@ def test_invite_without_mail_gives_the_admin_the_link(app, admin, sent):
     assert short.status_code == 400 and "12 characters" in short.json()["detail"]
     r = c.post(f"/api/links/{secret}", json={"password": PASSWORD, "name": "Analyst"})
     user = r.json()["user"]
-    assert user["pages"] == ["dashboard", "alerts"] and user["abilities"] == [] and not user["is_admin"]
+    assert user["pages"] == ["dashboard", "alerts", "incidents", "events"] and user["abilities"] == [] and not user["is_admin"]
     assert c.get("/api/me").status_code == 200  # signed in right away
     again = c.post(f"/api/links/{secret}", json={"password": PASSWORD})
     assert again.status_code == 400 and "already been used" in again.json()["detail"]

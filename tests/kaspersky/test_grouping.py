@@ -237,14 +237,13 @@ def test_rejudge_keeps_alerts_and_updates_titles(conn):
 
 
 def test_alert_shows_kaspersky_severity_of_its_events(conn):
-    """Only the "deleted" event (Kaspersky: Warning = 2) -> the alert shows 2; no agent severity yet.
+    """Only the "deleted" event (Kaspersky: Warning = 2) -> the alert shows 2.
     The same event marked Critical -> 4 after rejudging."""
     fake = FakeKsc()
     fake.events = [e for e in fake.events if e["event_db_id"] == 452]
     collect_once(fake, conn, "lab", now=NOW)
     group(conn)
     assert [(i["rule"], i["kaspersky"]) for i in alerts(conn)] == [("threat", 2)]
-    assert conn.execute("SELECT agent_severity FROM alerts").fetchone() == (None,)
     conn.execute("UPDATE events SET vendor_severity = 4")
     from soc_core.alerts import rejudge
     rejudge(conn, RULES, "kaspersky", "lab", now=NOW)
@@ -282,3 +281,15 @@ def test_short_titles_keep_one_telling_detail():
     assert KasperskyRules._event_title([e, other], "PC-1").endswith("on PC-1 · 2 notices")
     same_place = dict(e, description=cert.replace("4748", "1"))  # only the process id differs: still one place
     assert KasperskyRules._event_title([e, same_place], "PC-1").endswith("· relay-1.net.anydesk.com")
+
+
+def test_the_type_key_in_sql_matches_the_rules(conn):
+    """The Events page filters by type in SQL (rules.TYPE_KEY_SQL): it must give the same keys as event_type."""
+    from source_kaspersky.rules import TYPE_KEY_SQL
+
+    collect_once(FakeKsc(), conn, "lab", now=NOW)
+    conn.execute("UPDATE events SET event_name = 'Running (25%) ' WHERE id = (SELECT min(id) FROM events)")
+    conn.execute("UPDATE events SET event_name = NULL WHERE id = (SELECT max(id) FROM events)")
+    # with a parameter, as the page runs it ("%%" in the SQL is then one "%")
+    rows = conn.execute(f"SELECT event_type, event_name, {TYPE_KEY_SQL.format(a='')} FROM events WHERE %s", (True,)).fetchall()
+    assert rows and all(RULES.event_type({"event_type": t, "event_name": n}).key == k for t, n, k in rows)

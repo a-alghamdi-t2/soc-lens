@@ -248,8 +248,8 @@ def test_agent_suggestions_become_pending_requests(lab):
     alert = lab.execute("SELECT id FROM alerts WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
     ctx = context_for_alert(lab, "lab", alert, AgentSettings(), LAB_NOW)
     first = min(ctx.event_ids)
-    verdict = {"severity": 3, "summary": "Threat removed; scan to be sure.", "recommended_action": "soc-lens: full scan ",
-               "timeline": [{"time": "2026-11-26 14:06:19", "what": "Detected", "event_ids": [first]}]}
+    verdict = {"summary": "Threat removed; scan to be sure.", "recommended_action": "soc-lens: full scan ",
+               "timeline": [{"time": "2026-11-26 14:06:19", "what": "Detected", "event_ids": [first]}], "incident": {"is_incident": False, "reason": "Handled; no sign of more.", "level": None, "join_incident": None, "title": None}}
     r = run_agent(lab, ScriptedModel([ChatResponse(json.dumps(verdict))]), "lab", ctx, AgentSettings(), LAB_NOW)
     assert r.status == "ok"
     a = lab.execute("SELECT template_task_id, template_name, status, requested_by, agent_run_id, alert_id, device_ids, "
@@ -277,8 +277,8 @@ def test_the_agent_sees_only_ticked_templates(lab):
     alert = lab.execute("SELECT id FROM alerts WHERE title LIKE 'EICAR%%' ORDER BY first_seen DESC LIMIT 1").fetchone()[0]
     ctx = context_for_alert(lab, "lab", alert, AgentSettings(), LAB_NOW)
     first = min(ctx.event_ids)
-    bad = {"severity": 2, "summary": "s", "recommended_action": "soc-lens: Update databases",
-           "timeline": [{"time": "2026-11-26 14:06:19", "what": "Detected", "event_ids": [first]}]}
+    bad = {"summary": "s", "recommended_action": "soc-lens: Update databases",
+           "timeline": [{"time": "2026-11-26 14:06:19", "what": "Detected", "event_ids": [first]}], "incident": {"is_incident": False, "reason": "Handled; no sign of more.", "level": None, "join_incident": None, "title": None}}
     good = {**bad, "recommended_action": "check_with_it"}
     model = ScriptedModel([ChatResponse(json.dumps(bad)), ChatResponse(json.dumps(good))])
     assert run_agent(lab, model, "lab", ctx, AgentSettings(), LAB_NOW).status == "ok"

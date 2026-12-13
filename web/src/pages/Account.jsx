@@ -47,7 +47,7 @@ export default function Account() {
         <div className="card-h"><h2>Emails</h2></div>
         {mayEmail ? (
           <div className="form-rows">
-            <div className="form-row"><div className="lbl"><span>New incidents</span><span className="muted">Paused for now: alerts are not emailed. Incident emails come back with the incident agent.</span></div>
+            <div className="form-row"><div className="lbl"><span>New incidents</span><span className="muted">When an incident at the chosen level opens (Settings, Emails). Alerts are never emailed.</span></div>
               <Switch on={user.email_incidents} label="Email me new incidents" onChange={(x) => setEmail({ email_incidents: x })} /></div>
             <div className="form-row"><div className="lbl"><span>Weekly report</span><span className="muted">A summary of the week, once a week.</span></div>
               <Switch on={user.email_weekly} label="Email me the weekly report" onChange={(x) => setEmail({ email_weekly: x })} /></div>

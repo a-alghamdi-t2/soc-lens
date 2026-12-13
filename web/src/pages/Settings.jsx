@@ -4,7 +4,7 @@ import { SECTION_ABILITY, api, hasAbility } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
-import { ActionSettings, AgentSettings, CollectionSettings, HealthSettings, NotificationSettings } from './SettingsForms.jsx';
+import { ActionSettings, AgentSettings, CollectionSettings, HealthSettings, IncidentSettings, NotificationSettings } from './SettingsForms.jsx';
 import Users from './Users.jsx';
 import EventTypes from './EventTypes.jsx';
 import { toast } from '../components/Toast.jsx';
@@ -57,6 +57,7 @@ export default function Settings() {
   const sections = [
     ['collection', 'Collection', CollectionSettings],
     ['event-types', 'Event types', EventTypes],
+    ['incidents', 'Incident agent', IncidentSettings],
     ['health', 'Health checks', HealthSettings],
     ['agent', 'Agent', AgentSettings],
     ['actions', 'Actions', ActionSettings],

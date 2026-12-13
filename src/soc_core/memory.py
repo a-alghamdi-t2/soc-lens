@@ -1,4 +1,4 @@
-"""Laptop memory: facts about a device, written by the agent or an analyst (docs/architecture.md).
+"""Device memory: facts about a device, written by the agent or an analyst (docs/architecture.md).
 
 - Recent facts expire after `fact_recent_days`; lasting facts stay until removed.
 - The agent can add recent facts and change or retire unlocked ones, always with a reason and

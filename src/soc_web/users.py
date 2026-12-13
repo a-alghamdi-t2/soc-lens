@@ -14,14 +14,15 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from psycopg.types.json import Jsonb
 
-PAGES = ["dashboard", "alerts", "devices", "actions", "changelog", "database"]
+PAGES = ["dashboard", "alerts", "incidents", "events", "devices", "actions", "changelog", "database"]
 # Settings: view_settings opens the Settings pages read-only; each settings_* lets you change one section.
 SETTINGS_ABILITIES = {"collection": "settings_collection", "event_types": "settings_event_types",
+                      "incidents": "settings_incidents",
                       "health": "settings_health", "agent": "settings_agent",
                       "actions": "settings_actions", "notifications": "settings_notifications"}
 ABILITIES = ["view_settings", *SETTINGS_ABILITIES.values(), "device_memory",
-             "request_actions", "approve_actions", "close_alerts", "incident_emails"]
-NEW_USER_PAGES = ["dashboard", "alerts"]
+             "request_actions", "approve_actions", "close_alerts", "manage_incidents", "incident_emails"]
+NEW_USER_PAGES = ["dashboard", "alerts", "incidents", "events"]
 
 MIN_PASSWORD = 12
 MAX_FAILED_LOGINS = 5

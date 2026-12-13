@@ -382,6 +382,57 @@ function Recent() {
   );
 }
 
+// Settings → Incident agent (batch 6, 12/13): what counts as an incident, the 4 levels, and the mode.
+export function IncidentSettings() {
+  const { data, error } = useData('/settings');
+  const e = useEditor(data, 'incidents');
+  if (error) return <div className="notice error">{error}</div>;
+  if (!e.draft) return <Loader text="Loading settings" />;
+  const v = e.draft;
+  const set = (k, x) => e.setDraft((d) => ({ ...d, [k]: x }));
+  const setLevel = (n, k, x) => set('levels', v.levels.map((lv, i) => (i === n ? { ...lv, [k]: x } : lv)));
+  const defaults = data.incidents.defaults;
+  return (
+    <>
+      <p className="hint">The incident agent is the alert review: for every alert it reviews, it also decides whether it is an incident, how serious, and whether it belongs to an open incident (the same threat on several devices is one incident). What you write here goes into its instructions as written.</p>
+      <section className="card">
+        <div className="card-h"><h2>Mode</h2></div>
+        <div className="form-rows">
+          {[['open', 'The agent opens incidents', 'It opens and adds to incidents itself; people can change or close them.'],
+            ['suggest', 'The agent suggests, an analyst confirms', 'What it would do waits on the Incidents page under "Suggested by the agent".']].map(([k, l, d]) => (
+            <label key={k} className="form-row radio-row" style={{ cursor: 'pointer' }}>
+              <span className="lbl"><span>{l}</span><span className="muted">{d}</span></span>
+              <input type="radio" name="mode" checked={v.mode === k} onChange={() => set('mode', k)} />
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="card">
+        <div className="card-h"><h2>What counts as an incident</h2>
+          {v.definition !== defaults.definition && <button type="button" className="link small" onClick={() => set('definition', defaults.definition)}>Use the default text</button>}</div>
+        <div className="card-b">
+          <label htmlFor="inc-def" className="sr-only">What counts as an incident</label>
+          <textarea id="inc-def" className="input" rows={6} maxLength={4000} value={v.definition} onChange={(ev) => set('definition', ev.target.value)} />
+          <p className="hint" style={{ marginBottom: 0 }}>Say what makes something an incident for your team, with examples, and what stays an alert. Keep it general (not about one device or person).</p>
+        </div>
+      </section>
+      <section className="card">
+        <div className="card-h"><h2>Levels</h2></div>
+        <div className="form-rows">
+          {v.levels.map((lv, n) => (
+            <div key={n} className="level-row">
+              <span className="level-n" style={{ '--c': ['var(--accent)', 'var(--warn)', 'var(--err)', 'var(--crit)'][n] }}>{n + 1}</span>
+              <input className="input" style={{ width: 150 }} maxLength={40} value={lv.name} aria-label={`Level ${n + 1} name`} onChange={(ev) => setLevel(n, 'name', ev.target.value)} />
+              <input className="input grow" maxLength={600} value={lv.description} aria-label={`Level ${n + 1} description`} placeholder="When to use this level" onChange={(ev) => setLevel(n, 'description', ev.target.value)} />
+            </div>
+          ))}
+        </div>
+      </section>
+      <SaveBar dirty={e.dirty} busy={e.busy} msg={e.msg} onSave={() => e.save()} onUndo={e.undo} />
+    </>
+  );
+}
+
 export function NotificationSettings() {
   const { data, error } = useData('/settings');
   const e = useEditor(data, 'notifications');
@@ -401,13 +452,24 @@ export function NotificationSettings() {
     <>
       <p className="hint">Sent by the web app (python -m soc_web must be running) through the mail server in .env. People get them if they are admins or can get emails, and haven't turned them off on their account page.</p>
 
-      {/* Paused (12/13): alerts are not emailed; incident emails come back with real incidents (batch 6). */}
+      {/* Since batch 6 (12/13): emails are for incidents only, never for alerts. */}
       <section className="card">
         <div className="form-row">
           <div className="lbl"><b style={{ fontWeight: 600 }}>Incident emails</b>
-            <span className="muted">Paused: alerts are not emailed. Emails come back for real incidents, decided by the incident agent. They will go to {names(people.incident)}.</span></div>
-          <span className="badge warn"><span className="dot" style={{ background: 'var(--warn)' }} />Paused</span>
+            <span className="muted">To {names(people.incident)}. Alerts are never emailed.{v.incidents_on && v.incidents_since ? ` On since ${when(v.incidents_since)}.` : ''}</span></div>
+          <Switch on={v.incidents_on} label="Incident emails" onChange={(x) => set('incidents_on', x)} />
         </div>
+        {v.incidents_on && (
+          <div className="form-rows" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="form-row"><label htmlFor="ml"><span>From this level</span><span className="muted">Incidents at this level or above send an email.</span></label>
+              <select id="ml" className="input" value={v.min_level} onChange={(ev) => set('min_level', Number(ev.target.value))}>
+                {(data.incidents?.value.levels || []).map((lv, n) => <option key={n} value={n + 1}>{n === 3 ? `${lv.name} only` : `${lv.name} or higher`}</option>)}</select></div>
+            <div className="form-row"><label htmlFor="gap"><span>At most one email every (minutes)</span><span className="muted">Incidents opened meanwhile go into the next email.</span></label>
+              <NumberField id="gap" value={v.min_minutes_between} min={0} max={1440} onChange={(x) => set('min_minutes_between', x)} /></div>
+            <div className="form-row"><label htmlFor="mx"><span>Incidents per email</span><span className="muted">The rest wait for the next email.</span></label>
+              <NumberField id="mx" value={v.max_per_email} min={1} max={50} onChange={(x) => set('max_per_email', x)} /></div>
+          </div>
+        )}
       </section>
 
       <section className="card">
@@ -428,6 +490,7 @@ export function NotificationSettings() {
         <div className="card-f" style={{ borderTop: 0 }}>
           <span className="small muted grow">Send an example to yourself</span>
           {test?.text && <span className={test.ok ? 'ok-text' : 'err-text'}>{test.text}</span>}
+          <button type="button" className="btn sm" disabled={Boolean(test?.busy)} onClick={() => sendTest('incident')}><Icon name="mail" size={13} />Incident email</button>
           <button type="button" className="btn sm" disabled={Boolean(test?.busy)} onClick={() => sendTest('weekly')}><Icon name="mail" size={13} />Weekly report</button>
         </div>
       </section>
