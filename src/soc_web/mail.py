@@ -20,14 +20,36 @@ class MailError(RuntimeError):
     pass
 
 
-# The soc-lens mark as a small PNG, sent inside the email (many mail apps do not show SVG or remote images).
+# The soc-lens mark (a viewfinder: four corners and a dot) as a small PNG, sent inside the email (many mail apps do not show SVG or remote images).
 MARK_CID = "soc-lens-mark"
 MARK_PNG = base64.b64decode(
-    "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")
+    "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")
 
-# Colours of the web app: near-black, thin borders, one indigo accent.
-BG, PANEL, BORDER, TEXT, SOFT, MUTED, FAINT, ACCENT = "#0A0B0F", "#111319", "#23262F", "#E8EAF0", "#B8BCCB", "#8D92A3", "#6E7387", "#7C8CFF"
-FONT = "-apple-system,'Segoe UI',Inter,Arial,Helvetica,sans-serif"
+# Colours of the web app's dark theme: flat panels, thin borders, one dark indigo accent (no gradients).
+BG, PANEL, BORDER, TEXT, SOFT, MUTED, FAINT = "#15171c", "#1b1e24", "#2a2e36", "#e7e9ed", "#c3c8d0", "#8d94a0", "#656c78"
+ACCENT, ACCENT_TEXT = "#4f5fc9", "#a3adf2"   # buttons; links and the mark
+FONT = "'IBM Plex Sans',-apple-system,'Segoe UI',Arial,Helvetica,sans-serif"
 
 
 def _layout(title: str, intro: str, button_text: str | None, button_url: str | None, after: str, body: str = "",
@@ -38,12 +60,12 @@ def _layout(title: str, intro: str, button_text: str | None, button_url: str | N
         button = f"""
 <tr><td style="padding:4px 0 20px">
 <table role="presentation" cellspacing="0" cellpadding="0"><tr>
-<td style="border-radius:8px;background:{TEXT}">
-<a href="{e(button_url)}" style="display:inline-block;padding:10px 18px;font:600 14px {FONT};color:{BG};text-decoration:none;border-radius:8px">{e(button_text)}</a>
+<td style="border-radius:8px;background:{ACCENT}">
+<a href="{e(button_url)}" style="display:inline-block;padding:10px 18px;font:600 14px {FONT};color:#ffffff;text-decoration:none;border-radius:8px">{e(button_text)}</a>
 </td></tr></table>
 </td></tr>
 <tr><td style="padding:0 0 18px;font:12px/1.55 {FONT};color:{FAINT}">Button not working? Copy this address into your browser:<br>
-<a href="{e(button_url)}" style="color:{ACCENT};word-break:break-all">{e(button_url)}</a></td></tr>"""
+<a href="{e(button_url)}" style="color:{ACCENT_TEXT};word-break:break-all">{e(button_url)}</a></td></tr>"""
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>{e(title)}</title></head>
 <body style="margin:0;padding:0;background:{BG}">
@@ -53,12 +75,12 @@ def _layout(title: str, intro: str, button_text: str | None, button_url: str | N
 <tr><td style="padding:0 2px 16px">
 <table role="presentation" cellspacing="0" cellpadding="0"><tr>
 <td style="width:22px;height:22px;vertical-align:middle"><img src="cid:{MARK_CID}" width="22" height="22" alt="" style="display:block;border:0"></td>
-<td style="padding-left:9px;font:600 15px {FONT};color:{TEXT};letter-spacing:-0.2px;vertical-align:middle">soc-lens</td>
+<td style="padding-left:9px;font:600 15px {FONT};color:{TEXT};vertical-align:middle">soc-lens</td>
 </tr></table>
 </td></tr>
-<tr><td style="background:{PANEL};border:1px solid {BORDER};border-radius:12px;padding:24px 24px 6px">
+<tr><td style="background:{PANEL};border:1px solid {BORDER};border-radius:10px;padding:24px 24px 6px">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-<tr><td style="padding:0 0 8px;font:600 19px/1.35 {FONT};color:{TEXT};letter-spacing:-0.3px">{e(title)}</td></tr>
+<tr><td style="padding:0 0 8px;font:600 19px/1.35 {FONT};color:{TEXT}">{e(title)}</td></tr>
 <tr><td style="padding:0 0 20px;font:14px/1.6 {FONT};color:{SOFT}">{intro}</td></tr>
 {body}
 {button}

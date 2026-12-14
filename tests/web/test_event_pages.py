@@ -107,3 +107,10 @@ def test_who_may(site):
     ids = seeded["events"]
     assert analyst_for(app, admin, pages=["alerts"]).get("/api/events").status_code == 403
     assert analyst_for(app, admin, pages=["events"], email="e@example.com").get("/api/events").status_code == 200
+
+
+def test_ksc_product_codes_show_as_names():
+    from soc_web.event_views import product_name
+    assert product_name("1093") == "Kaspersky Security Center"
+    assert product_name("1103") == "Network Agent"
+    assert product_name("Something else") == "Something else" and product_name(None) is None

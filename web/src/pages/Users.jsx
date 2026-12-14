@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ABILITY_GROUPS, MENU, ago, api, initials, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import Confirm from '../components/Confirm.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import Switch from '../components/Switch.jsx';
@@ -27,8 +28,10 @@ function LinkBox({ result, onClose }) {
   );
 }
 
-function UserCard({ u, me, onSaved, onLink }) {
+function UserCard({ u, me, onSaved, onLink, onDeleted }) {
   const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [busy, setBusy] = useState(false);
   const self = u.id === me.id;
 
   async function patch(change) {
@@ -49,8 +52,21 @@ function UserCard({ u, me, onSaved, onLink }) {
     try { onLink(await api(`/users/${u.id}/reset`, { method: 'POST' })); toast('Reset link made', `For ${u.name || u.email}.`); } catch (err) { setError(err.message); toast.error("Couldn't make the link", err.message); }
   }
 
+  async function remove() {
+    setBusy(true);
+    try {
+      await api(`/users/${u.id}`, { method: 'DELETE' });
+      toast('User deleted', `${u.name || u.email} can no longer sign in.`);
+      onDeleted();
+    } catch (err) { setError(err.message); toast.error("Couldn't delete the user", err.message); } finally { setBusy(false); setDeleting(false); }
+  }
+
   return (
     <article className="card" style={{ opacity: u.disabled ? 0.7 : 1 }}>
+      {deleting && (
+        <Confirm title={`Delete ${u.name || u.email}?`} danger yes="Delete" busy={busy} onYes={remove} onNo={() => setDeleting(false)}
+          text="They are signed out and can't sign in again. What they did stays in the history under their name." />
+      )}
       <div className="user-row">
         <span className="avatar lg">{initials(u)}</span>
         <div className="col" style={{ gap: 2 }}>
@@ -67,6 +83,7 @@ function UserCard({ u, me, onSaved, onLink }) {
             <span className="small" title={u.last_login_at ? when(u.last_login_at) : ''}>{u.last_login_at ? ago(u.last_login_at) : 'Never'}</span>
           </span>
           {!self && <button type="button" className="btn sm" onClick={reset}><Icon name="key" size={13} />Reset password</button>}
+          {!self && <button type="button" className="btn sm quiet" onClick={() => setDeleting(true)} title="Delete this user"><Icon name="trash" size={13} />Delete</button>}
         </div>
       </div>
       {error && <div style={{ padding: '0 18px 14px' }}><div className="notice error" role="alert">{error}</div></div>}
@@ -187,7 +204,7 @@ export default function Users() {
       )}
 
       {!data && !error && <Loader text="Loading people" />}
-      {data?.users.map((u) => <UserCard key={u.id} u={u} me={me} onSaved={saved} onLink={(r) => { setLinkResult(r); load(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />)}
+      {data?.users.map((u) => <UserCard key={u.id} u={u} me={me} onSaved={saved} onDeleted={load} onLink={(r) => { setLinkResult(r); load(); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />)}
     </>
   );
 }

@@ -114,6 +114,16 @@ def log_change(conn: psycopg.Connection, key: str, old, new, by: str) -> None:
     )
 
 
+def show_names(conn: psycopg.Connection, items: list[dict], fields: tuple[str, ...]) -> None:
+    """History stores people by email; pages show their name (e.g. "Abdulmohsen"). 'agent' and unknown
+    emails (a deleted user without a name) stay as they are."""
+    names = {e: n for e, n in conn.execute("SELECT email, name FROM users").fetchall() if n}
+    for item in items:
+        for f in fields:
+            if item.get(f) in names:
+                item[f] = names[item[f]]
+
+
 # ---------- users ----------
 
 def get_user(conn: psycopg.Connection, user_id: int) -> User | None:
@@ -255,6 +265,19 @@ def update_user(conn: psycopg.Connection, admin: User, user_id: int, *, is_admin
                 conn.execute("DELETE FROM sessions WHERE user_id = %s", (user.id,))
             log_change(conn, f"user:{user.email}", old, new, admin.email)
     return get_user(conn, user.id)
+
+
+def delete_user(conn: psycopg.Connection, admin: User, user_id: int) -> None:
+    """An admin deletes someone. Not yourself, so an admin always stays. History keeps the person's name
+    (it is stored as text), and their sign-ins end with them (sessions are removed with the user)."""
+    user = get_user(conn, user_id)
+    if not user:
+        raise UserError("No such user.")
+    if user.id == admin.id:
+        raise UserError("You cannot delete your own account.")
+    with conn.transaction():
+        conn.execute("DELETE FROM users WHERE id = %s", (user.id,))
+        log_change(conn, f"user:{user.email}", {"name": user.name, "is_admin": user.is_admin}, {"deleted": True}, admin.email)
 
 
 def set_email_choices(conn: psycopg.Connection, user: User, alerts: bool | None, weekly: bool | None) -> User:

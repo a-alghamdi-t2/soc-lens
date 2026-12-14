@@ -20,7 +20,7 @@ from source_kaspersky.health import BY_ID, CHECKS, evaluate, load_settings as lo
 from source_kaspersky.parse import SOURCE
 from source_kaspersky.store import load_devices
 
-from .users import UserError, log_change
+from .users import UserError, log_change, show_names
 
 DEVICE_KEY = "COALESCE(subject_device_id, 'name:' || subject_device_name, 'unknown')"
 
@@ -265,6 +265,8 @@ def alert_detail(conn, instance: str, alert_id: int) -> dict[str, Any]:
     out.update({"events": [_event(e) for e in events], "verdicts": [_jsonable(v) for v in verdicts],
                 "actions": [_jsonable(a) for a in actions],
                 "resolve": _jsonable(resolve[0]) if resolve and out["status"] == "open" else None})
+    show_names(conn, [out], ("closed_by",))
+    show_names(conn, out["actions"], ("requested_by", "decided_by"))
     return out
 
 

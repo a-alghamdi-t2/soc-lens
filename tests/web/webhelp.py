@@ -10,6 +10,7 @@ from soc_web.settings import WebSettings
 
 ADMIN = "admin@example.com"
 ADMIN_PASSWORD = "first admin password"
+ADMIN_NAME = "Admin"  # pages show people by name; the first admin is named "Admin"
 PASSWORD = "a long enough password"
 # Noon in Riyadh, so "today" holds the seeded review from 30 minutes before.
 NOON = datetime.now(ZoneInfo("Asia/Riyadh")).replace(hour=12, minute=0, second=0, microsecond=0).astimezone(timezone.utc)

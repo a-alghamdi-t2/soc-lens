@@ -1,5 +1,5 @@
 from seed import SRV
-from webhelp import ADMIN, analyst_for
+from webhelp import ADMIN, ADMIN_NAME, analyst_for
 
 
 def test_request_approve_and_reject_actions(site):
@@ -25,7 +25,7 @@ def test_request_approve_and_reject_actions(site):
     body = admin.get("/api/actions").json()
     assert body["counts"] == {"waiting": 0, "running": 1, "finished": 1}
     decided = {a["id"]: a for a in body["items"]}
-    assert decided[new_id]["status"] == "approved" and decided[new_id]["decided_by"] == ADMIN
+    assert decided[new_id]["status"] == "approved" and decided[new_id]["decided_by"] == ADMIN_NAME
 
 
 def test_actions_need_the_page_and_approving_needs_the_ability(site):

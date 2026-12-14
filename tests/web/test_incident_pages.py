@@ -8,7 +8,7 @@ from soc_web.users import bootstrap_admin
 
 from seed import INSTANCE, SRV
 from test_notify import WEB, Outbox
-from webhelp import ADMIN, ADMIN_PASSWORD, analyst_for
+from webhelp import ADMIN, ADMIN_NAME, ADMIN_PASSWORD, analyst_for
 
 
 def test_move_alerts_into_incidents_and_manage_them(site, db_url):
@@ -18,7 +18,7 @@ def test_move_alerts_into_incidents_and_manage_them(site, db_url):
     assert r.status_code == 200
     inc = r.json()
     assert (inc["title"], inc["level"], inc["level_by"], inc["created_by"], inc["alert_count"]) == (
-        "EICAR on the lab PC", 3, ADMIN, ADMIN, 1)
+        "EICAR on the lab PC", 3, ADMIN_NAME, ADMIN_NAME, 1)
     assert [a["id"] for a in inc["alerts"]] == [ids["threat"]] and inc["alerts"][0]["added_reason"] == "Test file again"
     # the other PC's closed alert joins it: devices and count follow
     inc = admin.post(f"/api/alerts/{ids['closed']}/incident", json={"incident_id": inc["id"]}).json()
@@ -37,7 +37,7 @@ def test_move_alerts_into_incidents_and_manage_them(site, db_url):
     assert admin.get("/api/counts").json()["incidents_open"] == 1
     # level and title by a person; take an alert out
     one = admin.patch(f"/api/incidents/{inc['id']}", json={"level": 4, "title": "EICAR in the lab"}).json()
-    assert (one["level"], one["level_by"], one["title"]) == (4, ADMIN, "EICAR in the lab")
+    assert (one["level"], one["level_by"], one["title"]) == (4, ADMIN_NAME, "EICAR in the lab")
     one = admin.post(f"/api/incidents/{inc['id']}/remove/{ids['closed']}").json()
     assert one["alert_count"] == 1
     # close with its open alerts, then reopen

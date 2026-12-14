@@ -4,7 +4,7 @@ from soc_web import views
 from soc_web.app import create_app
 
 from seed import INSTANCE, PC, SRV
-from webhelp import ADMIN, ADMIN_PASSWORD, NOON, analyst_for, client_for, make_settings
+from webhelp import ADMIN, ADMIN_NAME, ADMIN_PASSWORD, NOON, analyst_for, client_for, make_settings
 
 def test_dashboard_numbers(db_url, data):
     with connect(db_url) as conn:
@@ -43,7 +43,7 @@ def test_closing_needs_the_ability_and_is_logged(site, db_url):
     assert analyst.get("/api/alerts").status_code == 200
     assert analyst.post(f"/api/alerts/{ids['threat']}/close", json={"note": "x"}).status_code == 403
     r = admin.post(f"/api/alerts/{ids['threat']}/close", json={"note": "Test file, expected in the lab"})
-    assert r.json()["status"] == "closed" and r.json()["closed_by"] == ADMIN
+    assert r.json()["status"] == "closed" and r.json()["closed_by"] == ADMIN_NAME
     assert admin.post(f"/api/alerts/{ids['threat']}/close", json={}).status_code == 400
     assert admin.post(f"/api/alerts/{ids['threat']}/reopen").json()["status"] == "open"
     with connect(db_url) as conn:

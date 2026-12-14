@@ -25,7 +25,7 @@ from source_kaspersky.health import load_settings as load_health, save_settings 
 from source_kaspersky.parse import SOURCE
 
 from . import notify as N
-from .users import UserError, log_change
+from .users import UserError, log_change, show_names
 from .views import _jsonable
 
 ACTION_COLS = ("id, template_task_id, template_name, device_ids, device_names, reason, requested_by, requested_at, "
@@ -54,6 +54,7 @@ def actions_list(conn, instance: str, group: str = "all", limit: int = 200) -> d
             f"FROM actions WHERE {' AND '.join(where)} ORDER BY (status = 'pending') DESC, id DESC LIMIT %s",
             (*args, min(limit, 500)))
         items = [_jsonable(r) for r in cur.fetchall()]
+    show_names(conn, items, ("requested_by", "decided_by"))
     counts = {g: sum(by_status.get(s, 0) for s in statuses) for g, statuses in GROUPS.items()}
     return {"counts": counts, "items": items}
 

@@ -36,8 +36,8 @@ log = logging.getLogger("soc_web.notify")
 SETTING_KEY = "notifications"
 MAX_TRIES = 3
 KSEV = {1: "Info", 2: "Warning", 3: "Error", 4: "Critical"}
-KCOLOR = {1: "#8D92A3", 2: "#E5C15F", 3: "#F59E5B", 4: "#F26D6D"}
-LCOLOR = {1: "#7C8CFF", 2: "#E5C15F", 3: "#F59E5B", 4: "#F26D6D"}  # incident levels, as the web app shows them
+KCOLOR = {1: "#7b8494", 2: "#c9a43a", 3: "#dd8a3a", 4: "#e0524d"}
+LCOLOR = {1: "#4f5fc9", 2: "#c9a43a", 3: "#dd8a3a", 4: "#e0524d"}  # incident levels, as the web app shows them
 ACTION = {"none": "No action needed", "full_scan": "Run a full scan", "update_databases": "Update the databases",
           "contact_user": "Contact the user", "check_with_it": "Check with IT"}
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -137,21 +137,23 @@ def incident_email(incidents: list[dict[str, Any]], levels: list[str], base_url:
         level = levels[i["level"] - 1]
         seen = (i["last_seen"] or i["created_at"]).astimezone(tz)
         when = f"{seen.day} {seen:%b, %H:%M}"
-        devices = ", ".join(i["device_names"]) or "No device"
+        names = i["device_names"] or []
+        devices = (", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")) or "No device"
         who = "the incident agent" if i["created_by"] == "agent" else i["created_by"]
-        why = (f'<div style="margin-top:14px;padding:12px 14px;border-left:2px solid {mail.ACCENT};background:#151827;'
+        why = (f'<div style="margin-top:14px;padding:12px 14px;border-left:2px solid {mail.ACCENT};background:{mail.BG};'
                f'border-radius:0 8px 8px 0;font:13.5px/1.6 {f};color:{mail.SOFT}"><div style="font:600 12px {f};'
-               f'color:{mail.TEXT};padding-bottom:4px">Why it is an incident</div>{e(i["reason"])}</div>') if i["reason"] else ""
+               f'color:{mail.TEXT};padding-bottom:4px">Why it is an incident<span style="font-weight:500;color:{mail.ACCENT_TEXT};'
+               f'padding-left:8px">{"The agent" if i["created_by"] == "agent" else e(who)}</span></div>{e(i["reason"])}</div>') if i["reason"] else ""
         cards.append(f"""
 <tr><td style="padding:0 0 12px">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:{mail.BG};border:1px solid {mail.BORDER};border-radius:10px">
 <tr><td style="padding:16px 18px">
-<div style="font:12px 'JetBrains Mono',Consolas,monospace;color:{mail.FAINT};padding-bottom:6px">INC-{i['id']}</div>
+<div style="font:12.5px {f};color:{mail.FAINT};padding-bottom:6px">INC-{i['id']}</div>
 <div style="font:600 15px/1.4 {f};color:{mail.TEXT};padding-bottom:4px">{e(i['title'])}</div>
 <div style="font:12.5px/1.5 {f};color:{mail.MUTED};padding-bottom:14px">{e(devices)}, {i['alert_count']} alert{'' if i['alert_count'] == 1 else 's'}, {e(when)}. Opened by {e(who)}.</div>
 <table role="presentation" cellspacing="0" cellpadding="0"><tr>{_sev("Level", level, LCOLOR[i['level']])}</tr></table>
 {why}
-<div style="padding-top:14px"><a href="{e(url)}" style="font:600 13px {f};color:{mail.ACCENT};text-decoration:none">Open in soc-lens</a></div>
+<div style="padding-top:14px"><a href="{e(url)}" style="font:600 13px {f};color:{mail.ACCENT_TEXT};text-decoration:none">Open in soc-lens</a></div>
 </td></tr></table>
 </td></tr>""")
         lines.append(f"INC-{i['id']} [{level}] {i['title']}\n  {devices}, {i['alert_count']} alerts, {when}. "
@@ -258,7 +260,7 @@ def weekly_email(d: dict[str, Any], base_url: str, tz: ZoneInfo, name: str) -> t
         for label, value in tiles)
     rows = "".join(
         f'<tr><td style="padding:10px 0;border-bottom:1px solid {mail.BORDER}">'
-        f'<div style="font:12px Consolas,monospace;color:{mail.FAINT};padding-bottom:3px">ALR-{t["id"]}{" (closed)" if t["status"] == "closed" else ""}</div>'
+        f'<div style="font:12.5px {f};color:{mail.FAINT};padding-bottom:3px">ALR-{t["id"]}{" (closed)" if t["status"] == "closed" else ""}</div>'
         f'<a href="{e(base_url)}/alerts?status=all&id={t["id"]}" style="font:500 14px/1.4 {f};color:{mail.TEXT};text-decoration:none">{e(t["title"])}</a>'
         f'<div style="font:12.5px {f};color:{mail.MUTED};padding:3px 0 8px">{e(", ".join(t["device_names"]) or "No device")}</div>'
         f'<table role="presentation" cellspacing="0" cellpadding="0"><tr>{_severities(t["vendor_severity"])}</tr></table></td></tr>'

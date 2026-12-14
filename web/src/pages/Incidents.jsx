@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ago, alrKey, api, hasAbility, incKey, plural, refreshCounts, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Device, Empty, Level, PageHead } from '../components/Bits.jsx';
-import { Clamp, Fold } from '../components/Detail.jsx';
+import { Clamp, DeviceNames, Said } from '../components/Detail.jsx';
 import Confirm from '../components/Confirm.jsx';
 import Select from '../components/Select.jsx';
 import Icon from '../components/Icon.jsx';
@@ -34,10 +34,10 @@ export function SuggestionCard({ s, levels, canManage, onDone }) {
   return (
     <div className="sug-card">
       <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
-        <span className="small faint">The agent suggests {s.incident_id ? <>adding it to <b>{incKey(s.incident_id)}</b> {s.incident_title}</> : 'a new incident'}</span>
+        <span className="small faint">Suggests {s.incident_id ? <>adding it to <b>{incKey(s.incident_id)}</b> {s.incident_title}</> : 'a new incident'}</span>
         <b className="ell">{s.incident_id ? s.alert_title : s.title}</b>
         <span className="small muted">From <Link className="link accent" to={`/alerts?status=all&id=${s.alert_id}`}>{alrKey(s.alert_id)}</Link> on {(s.device_names || []).join(', ') || 'no device'}, {ago(s.created_at)}</span>
-        <span className="small soft">{s.reason}</span>
+        {s.reason && <Said by="agent"><span className="small soft">{s.reason}</span></Said>}
       </div>
       <Level value={s.level} names={levels} />
       {canManage && (
@@ -96,9 +96,9 @@ function Detail({ id, onChanged, onClose }) {
         ) : (
           <h2 className="d-title">{i.title}{canManage && <button type="button" className="icon-btn" style={{ marginLeft: 6 }} aria-label="Edit the title" onClick={() => setEditing(i.title)}><Icon name="edit" size={14} /></button>}</h2>
         )}
+        <div className="inc-devices"><DeviceNames names={i.device_names} /></div>
         <div className="pop-meta">
-          {i.device_names.length > 0 && <Device name={i.device_names.join(', ')} size={13} />}
-          <span><Icon name="clock" size={13} />{range}</span>
+          <span>{range}</span>
           <span><Icon name="alerts" size={13} />{plural(i.alert_count, 'alert')}</span>
           <span><Icon name={i.created_by === 'agent' ? 'spark' : 'user'} size={13} />Opened by {who(i.created_by)}, {ago(i.created_at)}</span>
         </div>
@@ -108,8 +108,7 @@ function Detail({ id, onChanged, onClose }) {
         {!isOpen && <div className="section"><div className="notice ok">Closed by {i.closed_by || 'someone'}, {when(i.closed_at)}{i.close_note ? `: ${i.close_note}` : '.'}</div></div>}
         {i.reason && (
           <div className="section">
-            <h3><Icon name="spark" size={14} color="var(--accent)" />Why it is an incident</h3>
-            <Clamp text={i.reason} />
+            <Said by={i.created_by} title="Why it is an incident"><Clamp text={i.reason} /></Said>
           </div>
         )}
         {i.suggestions.length > 0 && (
@@ -119,24 +118,9 @@ function Detail({ id, onChanged, onClose }) {
           </div>
         )}
         <div className="section">
-          <h3><Icon name="alerts" size={14} color="var(--faint)" />Its alerts<span className="faint">{i.alerts.length}</span></h3>
+          <h3>Its alerts<span className="faint">{i.alerts.length}</span></h3>
           {i.alerts.length === 0 ? <Empty text="No alerts left in this incident." /> : (
-            <div className="inc-alerts">
-              {i.alerts.map((a) => (
-                <div key={a.id} className={`inc-alert${a.status === 'closed' ? ' closed' : ''}`}>
-                  <div className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
-                    <Link className="key link" to={`/alerts?status=all&id=${a.id}`}>{alrKey(a.id)}</Link>
-                    <div className="col grow" style={{ gap: 3, minWidth: 0 }}>
-                      <Link className="t1 ell link-plain" to={`/alerts?status=all&id=${a.id}`} title={a.title}>{a.title}</Link>
-                      <span className="small faint">{plural(a.event_count, 'event')} on {a.device_names.join(', ') || 'no device'}{a.status === 'closed' ? ', closed' : ''}. Added by {who(a.added_by)}, {ago(a.added_at)}.</span>
-                      {a.added_reason && <span className="small soft">{a.added_reason}</span>}
-                      {reviewOf[a.id] && <Fold label="The agent's review" count={null}><p className="small soft" style={{ margin: 0 }}>{reviewOf[a.id].summary}</p></Fold>}
-                    </div>
-                    {canManage && <button type="button" className="btn sm quiet" onClick={() => setRemoving(a)} title="Take this alert out of the incident">Take out</button>}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <IncidentAlerts alerts={i.alerts} reviewOf={reviewOf} canManage={canManage} onTakeOut={setRemoving} />
           )}
         </div>
       </div>
@@ -191,7 +175,7 @@ function IncidentTable({ items, levels, selected, onPick, empty }) {
                   <span className="src">{i.created_by === 'agent' ? 'Opened by the incident agent' : `Opened by ${i.created_by}`}{i.status === 'closed' ? ', closed' : ''}</span>
                 </div>
               </td>
-              <td><Device name={i.device_names.join(', ') || '–'} /></td>
+              <td><Device name={i.device_names.length > 2 ? `${i.device_names[0]} and ${i.device_names.length - 1} more` : i.device_names.join(', ') || '–'} /></td>
               <td><Level value={i.level} names={levels} /></td>
               <td className="right">{i.alert_count}</td>
               <td className="when" title={i.last_seen}>{ago(i.last_seen || i.created_at)}</td>
@@ -200,6 +184,43 @@ function IncidentTable({ items, levels, selected, onPick, empty }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// The incident's alerts, one line each; a click opens why it was added and the agent's review.
+function IncidentAlerts({ alerts, reviewOf, canManage, onTakeOut }) {
+  const [open, setOpen] = useState(null);
+  const [shown, setShown] = useState(20);
+  return (
+    <div className="ia">
+      {alerts.slice(0, shown).map((a) => {
+        const isOpen = open === a.id;
+        const review = reviewOf[a.id];
+        return (
+          <div key={a.id} className={`ia-row${isOpen ? ' on' : ''}${a.status === 'closed' ? ' closed' : ''}`}>
+            <div className="ia-line" role="button" tabIndex={0} aria-expanded={isOpen}
+              onClick={() => setOpen(isOpen ? null : a.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(isOpen ? null : a.id); } }}>
+              <span className="ia-chev"><Icon name="chevron" size={13} /></span>
+              <Link className="key link" to={`/alerts?status=all&id=${a.id}`} onClick={(e) => e.stopPropagation()}>{alrKey(a.id)}</Link>
+              <span className="ia-title ell" title={a.title}>{a.title}</span>
+              <span className="ia-n small faint">{plural(a.event_count, 'event')}</span>
+              <span className="ia-when small faint">{a.status === 'closed' ? 'Closed' : ago(a.added_at)}</span>
+              {canManage && <button type="button" className="btn xs quiet ia-out" onClick={(e) => { e.stopPropagation(); onTakeOut(a); }} title="Take this alert out of the incident">Take out</button>}
+            </div>
+            {isOpen && (
+              <div className="ia-body">
+                {a.added_reason && <Said by={a.added_by} title="Why it was added"><p className="small soft">{a.added_reason}</p></Said>}
+                {review && <Said by="agent" title="Review"><p className="small soft">{review.summary}</p></Said>}
+                {!a.added_reason && !review && <p className="small faint">Added by {who(a.added_by)}, {ago(a.added_at)}.</p>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {alerts.length > shown && (
+        <button type="button" className="btn sm ia-more" onClick={() => setShown(shown + 20)}>Show {Math.min(20, alerts.length - shown)} more</button>
+      )}
+    </div>
   );
 }
 

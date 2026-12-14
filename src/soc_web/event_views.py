@@ -109,8 +109,18 @@ def _where(conn, instance: str, f: Filters, now: datetime) -> tuple[list[str], l
     return where, args, start, end, tz
 
 
+# KSC names its own programs with codes; people see the name.
+PRODUCT_NAMES = {"1093": "Kaspersky Security Center", "1103": "Network Agent", "KES": "Kaspersky Endpoint Security"}
+
+
+def product_name(code: str | None) -> str | None:
+    return PRODUCT_NAMES.get(code, code) if code else code
+
+
 def _item(r: dict[str, Any]) -> dict[str, Any]:
     out = _jsonable(r)
+    if "product" in out:
+        out["product"] = product_name(out["product"])
     out["name"] = r["type_key"].split("|", 1)[1] if r["type_key"] else r["event_name"]
     return out
 
@@ -211,12 +221,12 @@ def events_csv(conn, instance: str, f: Filters, now: datetime | None = None) -> 
         rows = cur.fetchall()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["event_id", f"time ({tz})", "device", "group", "event_type", "name", "kaspersky_severity", "task",
+    w.writerow(["event_id", f"time ({tz})", "device", "group", "event_type", "name", "kaspersky_severity", "product", "task",
                 "threat", "object", "user", "sha256", "alert", "text"])
     for r in rows:
         w.writerow([_cell(x) for x in [r["id"], r["time"].astimezone(tz).strftime("%Y-%m-%d %H:%M:%S") if r["time"] else "",
                     r["subject_device_name"] or "", r["group_name"] or "", r["event_type"], _item(r)["name"] or "",
-                    r["vendor_severity"] or "", r["task_name"] or "", r["threat_name"] or "", r["object_name"] or "",
+                    r["vendor_severity"] or "", product_name(r["product"]) or "", r["task_name"] or "", r["threat_name"] or "", r["object_name"] or "",
                     r["user_name"] or "", r["sha256"] or "", f"ALR-{r['alert_id']}" if r["alert_id"] else "",
                     (r["description"] or "").replace("\r\n", " | ").replace("\n", " | ")]])
     return "﻿" + buf.getvalue(), len(rows)

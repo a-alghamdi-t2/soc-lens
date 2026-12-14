@@ -7,7 +7,7 @@ import { SuggestionCard } from './Incidents.jsx';
 import Confirm from '../components/Confirm.jsx';
 import Select from '../components/Select.jsx';
 import { EventTimeline, AlertTable } from '../components/Lists.jsx';
-import { Clamp, Fold, Rec, Steps } from '../components/Detail.jsx';
+import { By, Clamp, Fold, Rec, Said, Steps } from '../components/Detail.jsx';
 import Icon from '../components/Icon.jsx';
 import Loader from '../components/Loader.jsx';
 import Popup from '../components/Popup.jsx';
@@ -46,9 +46,11 @@ function IncidentPart({ alert, canManage, onChanged }) {
         </div>
       ) : <p className="hint" style={{ margin: 0 }}>Not part of an incident.</p>}
       {d && (
-        <p className="small soft" style={{ margin: '8px 0 0' }}>
-          <b>The agent:</b> {d.is_incident ? `an incident${d.level ? ` (${levels[d.level - 1]?.name})` : ''}` : 'not an incident'}. {d.reason}
-        </p>
+        <div style={{ marginTop: 10 }}>
+          <Said by="agent" title={d.is_incident ? `An incident${d.level ? `, ${levels[d.level - 1]?.name}` : ''}` : 'Not an incident'}>
+            <p className="small soft">{d.reason}</p>
+          </Said>
+        </div>
       )}
       {inc.suggestion && <div style={{ marginTop: 8 }}><SuggestionCard s={inc.suggestion} levels={levels} canManage={canManage} onDone={onChanged} /></div>}
       {canManage && (
@@ -155,7 +157,7 @@ function Detail({ id, onChanged, onClose }) {
           <div className="resolved-banner">
             <span className="q-icon" style={{ '--c': 'var(--ok)' }}><Icon name="check" size={16} /></span>
             <div className="col grow" style={{ gap: 2 }}>
-              <b>The agent thinks this is resolved</b>
+              <b>Looks resolved</b><By who="agent" />
               <span className="small muted">{i.resolve.reason}</span>
             </div>
             {canClose && (
@@ -170,8 +172,9 @@ function Detail({ id, onChanged, onClose }) {
 
       {v && (
         <div className="section">
-          <h3><Icon name="spark" size={14} color="var(--accent)" />Agent review<span className="faint">{ago(v.created_at)}{reviews.length > 1 ? `, ${plural(reviews.length, 'review')} in all` : ''}</span></h3>
-          <Clamp text={v.summary} />
+          <Said by="agent" title={<>Review<span className="faint">{ago(v.created_at)}{reviews.length > 1 ? `, ${plural(reviews.length, 'review')} in all` : ''}</span></>}>
+            <Clamp text={v.summary} />
+          </Said>
           {(v.recommended_action && v.recommended_action !== 'none') && <div><Rec value={v.recommended_action} /></div>}
           {v.timeline?.length > 0 && <Fold label="Timeline" count={v.timeline.length}><Steps timeline={v.timeline} /></Fold>}
           {v.links?.length > 0 && (
@@ -199,7 +202,7 @@ function Detail({ id, onChanged, onClose }) {
       )}
 
       <div className="section">
-        <h3><Icon name="events" size={14} color="var(--faint)" />Events<span className="faint">{i.events.length}</span></h3>
+        <h3>Events<span className="faint">{i.events.length}</span><By who="ksc" /></h3>
         {i.events.length > 5 ? (
           <>
             <EventTimeline events={i.events.slice(0, 5)} showDevice={i.device_names.length > 1} />

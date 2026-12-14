@@ -97,7 +97,8 @@ export default function Devices() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { data, error } = useData(id ? null : '/devices', 60);
-  const [q, setQ] = useState('');
+  const [sp] = useSearchParams();
+  const [q, setQ] = useState(sp.get('q') || '');
   const [group, setGroup] = useState('');
   const [only, setOnly] = useState('all');
   const [ksc, setKsc] = useState('');          // ok | warning | critical: from a KSC ring

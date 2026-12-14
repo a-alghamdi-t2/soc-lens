@@ -4,6 +4,7 @@ import { actKey, ago, api, hasAbility, alrKey, refreshCounts, when } from '../ap
 import { useAuth } from '../auth.jsx';
 import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
+import { Said } from '../components/Detail.jsx';
 import Loader from '../components/Loader.jsx';
 import Confirm from '../components/Confirm.jsx';
 import { useData } from '../useData.js';
@@ -159,9 +160,9 @@ function ActionCard({ a, canApprove, onChanged }) {
             <span className="status" style={{ fontWeight: 400, fontSize: 12.5 }}><i style={{ background: st.color }} />{st.label}</span>
           </div>
           <div className="small" style={{ marginTop: 2, color: 'var(--soft)' }}>{a.device_names.join(', ')}</div>
-          <p className="quote">{a.reason}</p>
+          <div style={{ marginTop: 10 }}><Said by={a.requested_by}><p className="small soft">{a.reason}</p></Said></div>
           <div className="action-meta">
-            <span><span className="k">Asked by</span>{a.requested_by === 'agent' ? 'The agent' : a.requested_by}, {ago(a.requested_at)}</span>
+            <span><span className="k">Asked</span>{ago(a.requested_at)}</span>
             {a.alert_id && <span><span className="k">Alert</span><Link className="link accent" to={`/alerts?status=all&id=${a.alert_id}`}>{alrKey(a.alert_id)}</Link></span>}
             {a.decided_by && <span><span className="k">{a.status === 'rejected' ? 'Rejected by' : 'Approved by'}</span>{a.decided_by}, {when(a.decided_at)}</span>}
             {a.decision_note && <span><span className="k">Note</span>{a.decision_note}</span>}

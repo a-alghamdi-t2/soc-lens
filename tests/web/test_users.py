@@ -135,6 +135,23 @@ def test_turning_someone_off_signs_them_out(app, admin):
     assert "turned off" in r.json()["detail"]
 
 
+def test_admin_deletes_a_user_but_not_themselves(app, admin):
+    analyst = join(app, invite(admin)["link"])
+    uid = analyst.get("/api/me").json()["user"]["id"]
+    assert analyst.delete(f"/api/users/{uid}").status_code == 403  # only admins
+    assert admin.delete(f"/api/users/{uid}").status_code == 200
+    assert analyst.get("/api/me").status_code == 401  # signed out with the account
+    assert all(u["id"] != uid for u in admin.get("/api/users").json()["users"])
+    me = admin.get("/api/me").json()["user"]
+    r = admin.delete(f"/api/users/{me['id']}")
+    assert r.status_code == 400 and "own account" in r.json()["detail"]
+    assert admin.delete(f"/api/users/{uid}").status_code == 400  # already gone
+    with connect(app.state.pool.conninfo) as conn:
+        row = conn.execute("SELECT new_value FROM settings_changes WHERE key = 'user:analyst@example.com' "
+                           "ORDER BY id DESC LIMIT 1").fetchone()
+        assert row[0] == {"deleted": True}
+
+
 def test_reset_link_sets_a_new_password_and_signs_out_other_browsers(app, admin):
     analyst = join(app, invite(admin)["link"])
     uid = analyst.get("/api/me").json()["user"]["id"]

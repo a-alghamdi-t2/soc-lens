@@ -12,7 +12,7 @@ from soc_core import incidents as I
 from soc_core.incident_settings import load_incident_settings
 from source_kaspersky.parse import SOURCE
 
-from .users import UserError, log_change
+from .users import UserError, log_change, show_names
 from .views import PAGE_SIZE, _ALERT_COLS, _alert, _jsonable, _paging, _rows
 
 _COLS = ("id, title, level, level_by, status, reason, created_by, device_ids, device_names, first_seen, last_seen, "
@@ -97,6 +97,8 @@ def incident_detail(conn, instance: str, incident_id: int) -> dict[str, Any]:
               "LEFT JOIN incidents i ON i.id = s.incident_id WHERE s.incident_id = %s AND s.status = 'pending' "
               "ORDER BY s.id", (incident_id,))]
     out["levels"] = levels(conn)
+    show_names(conn, [out], ("created_by", "level_by", "closed_by"))
+    show_names(conn, out["alerts"], ("added_by", "closed_by"))
     return out
 
 

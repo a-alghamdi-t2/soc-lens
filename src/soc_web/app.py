@@ -268,6 +268,11 @@ def create_app(settings: WebSettings, database_url: str, *, serve_web: bool = Tr
                                 abilities=body.abilities, disabled=body.disabled, name=body.name)
         return {"user": changed.public()}
 
+    @app.delete("/api/users/{user_id}")
+    def remove_user(user_id: int, user: U.User = Depends(admin), conn: psycopg.Connection = Depends(db)):
+        U.delete_user(conn, user, user_id)
+        return {"ok": True}
+
     @app.delete("/api/invites/{link_id}")
     def cancel_link(link_id: int, user: U.User = Depends(admin), conn: psycopg.Connection = Depends(db)):
         U.revoke_link(conn, link_id, user.email)
