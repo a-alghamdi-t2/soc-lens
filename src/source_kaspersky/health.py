@@ -178,6 +178,19 @@ class CheckSettings(BaseModel):
     weight: float = Field(ge=0, le=100)  # percent
     critical: bool
     params: dict[str, Any] = {}
+    # Shown on the Overview (12/17, at most 8). None = not chosen yet: then the first 8 checks that are on.
+    overview: bool | None = None
+
+
+OVERVIEW_MAX = 8
+
+
+def overview_ids(settings: "HealthSettings") -> list[str]:
+    """The checks the Overview shows, in check order: the ones marked, or the first 8 that are on."""
+    on = [k for k, c in settings.checks.items() if c.enabled]
+    if any(c.overview is not None for c in settings.checks.values()):
+        return [k for k in on if settings.checks[k].overview][:OVERVIEW_MAX]
+    return on[:OVERVIEW_MAX]
 
 
 class HealthSettings(BaseModel):
@@ -198,6 +211,8 @@ class HealthSettings(BaseModel):
         enabled = [c for c in self.checks.values() if c.enabled]
         if not enabled:
             raise ValueError("at least one check must be on")
+        if sum(1 for c in enabled if c.overview) > OVERVIEW_MAX:
+            raise ValueError(f"at most {OVERVIEW_MAX} checks can show on the Overview")
         total = sum(c.weight for c in enabled)
         if abs(total - 100) > 0.01:
             raise ValueError(f"the percentages of the checks that are on must add up to 100 (now {total:g})")

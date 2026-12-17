@@ -55,9 +55,9 @@ def get_dashboard(request: Request, _: User = Depends(need_page("dashboard")), c
 
 @router.get("/counts")
 def get_counts(request: Request, user: User = Depends(me), conn: psycopg.Connection = Depends(db)):
-    """Small numbers for the menu: open alerts, actions waiting and new event types, only for what the person may open."""
+    """Small numbers for the menu: what waits for a person on each page, only for what the person may open."""
     return views.menu_counts(conn, request.app.state.instance, user.can_open("alerts"), user.can_open("actions"),
-                             user.sees_settings(), user.can_open("incidents"))
+                             user.sees_settings(), user.can_open("incidents"), user.can_open("devices"))
 
 
 @router.post("/ask")

@@ -197,6 +197,7 @@ Reading the templates from KSC, starting and following an approved action is the
 |---|---|
 | `ksc_probe.py` | First read-only look at the KSC API: devices and events, saved to JSON |
 | `ksc_action_test.py` | Started an existing task and followed each device's state |
+| `ksc_hw_probe.py` | Read-only: can serial numbers from the KSC hardware inventory be matched to devices by name (12/17) |
 | `ksc_scan_test.py` | Copied a scan template for one device, ran it, deleted the copy |
 | `collect-samples.ps1` | Read Kaspersky event samples from a laptop's Windows logs, with names masked |
 
@@ -324,3 +325,5 @@ Reading the templates from KSC, starting and following an approved action is the
 - `src/soc_web/views.py`: the alerts list also returns `open` and `closed` counts, for the Open / Closed tabs.
 - Batch 8b: `components/Logo.jsx` (new viewfinder mark and its loading spinner), `components/LoadingLine.jsx` (new), `api.js` (counts running calls; `quiet: true` for background refreshes), `useData.js` (refreshes are quiet), `web/public/favicon.svg`, equal-height rows on the Overview, Devices detail and Database pages.
 - Batch 8c: `components/Detail.jsx` (`Clamp` measures if text is really cut; `By`, `Said` for who wrote it; `DeviceNames`), compact incident alerts (`Incidents.jsx`), `users.show_names` (emails to names in incident, alert and action views), `DELETE /api/users/{id}` (`users.delete_user`, not yourself, logged), KSC product codes as names on the Events page and in the CSV (`event_views.product_name`), emails with the new mark, colours and font (`mail.py`, `notify.py`; long device lists cut to three and "N more"), favicon address `favicon.svg?v=2`.
+- 12/17, device hardware: `migrations/0009.device-hardware.sql`, `source_kaspersky/hardware.py` (name matching), `client.read_hardware` (SrvView `HWInvStorageSrvViewName`), `fake.read_hardware` (`tests/fixtures/kaspersky/lab_hardware.json`), `store.save_hardware`, collector step `_refresh_hardware`, `views._hardware` (device page and the serial search on Devices).
+- 12/17, items 2-5: `views.action_devices` (New request filters: group, critical, failing, not reporting, KSC status, serial), `manage.request(approve_now=...)` (approvers approve in one step; `left_out` names devices that already had an open request), `pages/Actions.jsx` (filters incl. "Failing" checks: devices failing all the chosen ones, Select all shown, Clear, full names, one Run button), `components/Select.jsx` multi-choice, `csv.js` + Devices › Download CSV (the filtered list), device names wrap instead of being cut.

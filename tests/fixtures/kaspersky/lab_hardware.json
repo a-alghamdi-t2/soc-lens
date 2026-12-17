@@ -1,0 +1,11 @@
+{
+  "note": "Shaped like KSC's hardware inventory (HWInvStorageSrvViewName) in the lab, 12/17. Serial numbers are placeholders, not the lab's real ones. The last two records are extra cases for the tests: a printer and a PC with no matching device.",
+  "records": [
+    {"Id": 1, "Type": 0, "Name": "KSC-SRV", "Manufacturer": "Microsoft Corporation", "SerialNumber": "1000-0000-0000-0000-0000-0000-28",
+     "CPU": "Intel(R) Xeon(R) CPU", "MemorySize": 8192, "DiskSize": 127, "LastVisible": "2026-12-17T07:07:00+00:00", "IsWrittenOff": false},
+    {"Id": 2, "Type": 0, "Name": "LAB-PC01", "Manufacturer": "Microsoft Corporation", "SerialNumber": "9400-0000-0000-0000-0000-0000-47",
+     "CPU": "Intel(R) Xeon(R) CPU", "MemorySize": 4096, "DiskSize": 127, "LastVisible": "2026-12-02T11:08:20+00:00", "IsWrittenOff": false},
+    {"Id": 3, "Type": 2, "Name": "PRINTER-01", "Manufacturer": "HP", "SerialNumber": "PRN-1", "LastVisible": "2026-12-01T08:00:00+00:00", "IsWrittenOff": false},
+    {"Id": 4, "Type": 0, "Name": "OLD-LAPTOP", "Manufacturer": "Dell Inc.", "SerialNumber": "OLD-1", "LastVisible": "2026-10-01T08:00:00+00:00", "IsWrittenOff": false}
+  ]
+}

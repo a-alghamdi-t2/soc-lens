@@ -20,9 +20,14 @@ class FakeKsc:
             events += json.loads((fixtures / name).read_text(encoding="utf-8"))["events"]
         self.events = sorted(events, key=lambda e: e["event_db_id"])
         self.devices = json.loads((fixtures / "lab_devices.json").read_text(encoding="utf-8"))[devices_key]
+        hw = fixtures / "lab_hardware.json"
+        self.hardware = json.loads(hw.read_text(encoding="utf-8"))["records"] if hw.exists() else []
 
     def read_devices(self) -> list[dict[str, Any]]:
         return [dict(d) for d in self.devices]
+
+    def read_hardware(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.hardware]
 
     def highest_event_id(self) -> int | None:
         return self.events[-1]["event_db_id"] if self.events else None

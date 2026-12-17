@@ -52,6 +52,16 @@ def save_devices(conn: psycopg.Connection, devices: list[Device]) -> None:
         cur.executemany(sql, [_row(d, DEVICE_COLUMNS) for d in devices])
 
 
+def save_hardware(conn: psycopg.Connection, instance: str, found: dict) -> None:
+    """Each matched device's hardware (hardware.match). Devices without a match keep what they had."""
+    rows = [(h.serial_number, h.manufacturer, h.cpu, h.memory_mb, h.disk_gb, h.seen_at, SOURCE, instance, device_id)
+            for device_id, h in found.items()]
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany("UPDATE devices SET serial_number = %s, manufacturer = %s, cpu = %s, memory_mb = %s, "
+                        "disk_gb = %s, hardware_seen_at = %s "
+                        "WHERE source = %s AND source_instance = %s AND device_id = %s", rows)
+
+
 def load_device_lookup(conn: psycopg.Connection, instance: str) -> dict[str, list[str]]:
     """device_name -> device_ids from the stored devices (used when devices are not refreshed this cycle)."""
     out: dict[str, list[str]] = {}

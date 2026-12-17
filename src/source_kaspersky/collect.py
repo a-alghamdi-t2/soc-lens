@@ -75,9 +75,9 @@ def setup_logging() -> None:
 
 
 def report(s: Summary, g: GroupingSummary) -> None:
-    log.info("devices refreshed: %s, events read: %s, new saved: %s%s, bookmark: %s; "
+    log.info("devices refreshed: %s%s, events read: %s, new saved: %s%s, bookmark: %s; "
              "grouping: %s events checked, %s alerts opened, %s updated, %s new event types",
-             s.devices, s.events_read, s.events_saved,
+             s.devices, f" ({s.hardware} with hardware)" if s.devices else "", s.events_read, s.events_saved,
              f" (skipped {s.events_skipped} older than the start date)" if s.events_skipped else "", s.last_event_id,
              g.events_checked, len(g.alerts_opened), len(g.alerts_updated), len(g.new_types))
 

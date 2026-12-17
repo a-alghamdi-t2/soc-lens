@@ -14,9 +14,10 @@ import psycopg
 from psycopg.rows import dict_row
 
 from soc_core.agent_settings import load_agent_settings
+from soc_core.incident_settings import load_incident_settings
 from soc_core.memory import FactError, analyst_update, change_fact, decide_proposal, retire_fact, waiting_proposals
 from source_kaspersky import ksc_status
-from source_kaspersky.health import BY_ID, CHECKS, evaluate, load_settings as load_health_settings
+from source_kaspersky.health import BY_ID, CHECKS, evaluate, load_settings as load_health_settings, overview_ids
 from source_kaspersky.parse import SOURCE
 from source_kaspersky.store import load_devices
 
@@ -87,6 +88,16 @@ def _open_by_device(conn, instance: str) -> dict[str, int]:
     return out
 
 
+def _hardware(conn, instance: str, device_id: str | None = None) -> dict[str, dict[str, Any]]:
+    """Hardware from KSC's hardware inventory (migration 0009, matched by name): device_id -> fields."""
+    sql = ("SELECT device_id, serial_number, manufacturer, cpu, memory_mb, disk_gb, hardware_seen_at FROM devices "
+           "WHERE source = %s AND source_instance = %s" + (" AND device_id = %s" if device_id else ""))
+    out = {}
+    for r in _rows(conn, sql, (SOURCE, instance) + ((device_id,) if device_id else ())):
+        out[r.pop("device_id")] = {**r, "hardware_seen_at": _iso(r["hardware_seen_at"])}
+    return out
+
+
 def devices_list(conn, instance: str, now: datetime) -> dict[str, Any]:
     """Every device, with the numbers for the rings at the top of the Devices page (batch 3): the average health,
     KSC's own statuses, and how many devices pass each check that is on."""
@@ -94,8 +105,10 @@ def devices_list(conn, instance: str, now: datetime) -> dict[str, Any]:
     open_counts = _open_by_device(conn, instance)
     items = [_device_summary(d, h, now, contact_days, open_counts) for d, h in pairs]
     waiting = memory_waiting(conn, instance)
+    serials = {k: v["serial_number"] for k, v in _hardware(conn, instance).items()}
     for x in items:
         x["memory_waiting"] = waiting.get(x["device_id"], 0)
+        x["serial_number"] = serials.get(x["device_id"])
     items.sort(key=lambda x: (not x["critical"], x["score"], x["name"].lower()))
     groups = sorted({x["group"] for x in items if x["group"]})
     n = len(items)
@@ -116,6 +129,25 @@ def devices_list(conn, instance: str, now: datetime) -> dict[str, Any]:
     return {"items": items, "groups": groups, "contact_days": contact_days, "summary": summary}
 
 
+def action_devices(conn, instance: str, now: datetime) -> list[dict[str, Any]]:
+    """Devices an action can target, with what the New request filters need (12/17): the same filters as the
+    Devices page (group, critical, failing a check, not reporting, KSC status) and the search (name, IP, serial)."""
+    _, pairs, contact_days = _healths(conn, instance, now)
+    serials = {k: v["serial_number"] for k, v in _hardware(conn, instance).items()}
+    out = [{"device_id": d.device_id, "name": d.device_name or d.device_id, "group": d.group_name,
+            "ip": str(d.ip) if d.ip else None, "serial_number": serials.get(d.device_id),
+            "critical": h.critical, "failing": bool(h.failed), "failed_ids": [r.id for r in h.failed],
+            "not_reporting": _not_reporting(d, now, contact_days),
+            "ksc_status": ksc_status.status(d.status_id)} for d, h in pairs]
+    return sorted(out, key=lambda x: x["name"].lower())
+
+
+def action_checks(conn) -> list[dict[str, str]]:
+    """The checks that are on, for the New request "Failing checks" filter (12/17)."""
+    settings = load_health_settings(conn)
+    return [{"id": c.id, "label": c.label} for c in CHECKS if settings.checks.get(c.id) and settings.checks[c.id].enabled]
+
+
 def device_detail(conn, instance: str, device_id: str, now: datetime) -> dict[str, Any]:
     settings, pairs, contact_days = _healths(conn, instance, now)
     match = next(((d, h) for d, h in pairs if d.device_id == device_id), None)
@@ -127,6 +159,7 @@ def device_detail(conn, instance: str, device_id: str, now: datetime) -> dict[st
         "fqdn": d.fqdn, "domain": d.windows_domain, "group_path": d.group_path,
         "last_update": _iso(d.last_update), "bases_time": _iso(d.bases_time), "last_full_scan": _iso(d.last_full_scan),
         "reboot_required": d.reboot_required,
+        **_hardware(conn, instance, device_id).get(device_id, {}),
         "checks": [{"id": r.id, "label": r.label, "passed": r.passed, "reason": r.reason, "weight": r.weight,
                     "critical": r.critical} for r in h.results],
     })
@@ -164,12 +197,15 @@ def _event(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def menu_counts(conn, instance: str | None, alerts: bool, actions: bool, settings: bool = False,
-                incidents: bool = False) -> dict[str, int | None]:
-    """The sidebar numbers. `new_types`: event types nobody has looked at yet (Settings -> Event types).
-    `incidents_open` and the agent's waiting incident suggestions ("suggest" mode)."""
+                incidents: bool = False, devices: bool = False) -> dict[str, int | None]:
+    """The sidebar numbers: what waits for a person on each page (12/17: decisions are made in their page,
+    not on the Overview). `new_types`: event types nobody has looked at yet (Settings -> Event types);
+    `incident_suggestions`: the agent's waiting incident suggestions ("suggest" mode); `looks_resolved`:
+    open alerts the agent thinks are over; `memory_waiting`: device memory changes to approve."""
     if not instance:
         return {"alerts_open": None, "actions_waiting": None, "new_types": None, "incidents_open": None,
-                "incident_suggestions": None, "last_event_saved": None}
+                "incident_suggestions": None, "looks_resolved": None, "memory_waiting": None,
+                "last_event_saved": None}
     inc_open = conn.execute("SELECT count(*) FROM incidents WHERE source = %s AND source_instance = %s "
                             "AND status = 'open'", (SOURCE, instance)).fetchone()[0] if incidents else None
     inc_sug = conn.execute("SELECT count(*) FROM incident_suggestions s JOIN alerts a ON a.id = s.alert_id "
@@ -181,10 +217,16 @@ def menu_counts(conn, instance: str | None, alerts: bool, actions: bool, setting
                        (SOURCE, instance)).fetchone()[0] if alerts else None
     act = conn.execute("SELECT count(*) FROM actions WHERE source = %s AND source_instance = %s AND status = 'pending'",
                        (SOURCE, instance)).fetchone()[0] if actions else None
+    resolved = conn.execute(
+        "SELECT count(*) FROM alerts i WHERE i.source = %s AND i.source_instance = %s AND i.status = 'open' "
+        "AND EXISTS (SELECT 1 FROM resolve_suggestions s WHERE s.alert_id = i.id AND s.status = 'open')",
+        (SOURCE, instance)).fetchone()[0] if alerts else None
+    memory = conn.execute("SELECT count(*) FROM fact_proposals WHERE source = %s AND source_instance = %s "
+                          "AND status = 'waiting'", (SOURCE, instance)).fetchone()[0] if devices else None
     saved = conn.execute("SELECT updated_at FROM checkpoints WHERE source = %s AND source_instance = %s AND stream = 'events'",
                          (SOURCE, instance)).fetchone()
     return {"alerts_open": inc, "actions_waiting": act, "new_types": new, "incidents_open": inc_open,
-            "incident_suggestions": inc_sug,
+            "incident_suggestions": inc_sug, "looks_resolved": resolved, "memory_waiting": memory,
             "last_event_saved": _iso(saved[0]) if saved else None}
 
 
@@ -414,11 +456,10 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
     open_counts = _open_by_device(conn, instance)
     devices = [_device_summary(d, h, now, contact_days, open_counts) for d, h in pairs]
     devices.sort(key=lambda x: (not x["critical"], x["score"]))
-    checks = []
-    for check_id, c in settings.checks.items():
-        if c.enabled:
-            passing = sum(1 for _, h in pairs if any(r.id == check_id and r.passed for r in h.results))
-            checks.append({"id": check_id, "label": BY_ID[check_id].label, "passing": passing, "total": len(pairs)})
+    checks = []  # the checks chosen for the Overview (Settings -> Health checks), at most 8
+    for check_id in overview_ids(settings):
+        passing = sum(1 for _, h in pairs if any(r.id == check_id and r.passed for r in h.results))
+        checks.append({"id": check_id, "label": BY_ID[check_id].label, "passing": passing, "total": len(pairs)})
 
     inc = conn.execute(
         "SELECT vendor_severity, count(*) FROM alerts "
@@ -453,6 +494,21 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
     actions_pending = conn.execute("SELECT count(*) FROM actions WHERE source = %s AND source_instance = %s "
                                    "AND status = 'pending'", (SOURCE, instance)).fetchone()[0]
     agent_today = _agent_today(conn, instance, _day_start(now, tz))
+    week_ago = now - timedelta(days=7)
+    inc_week = conn.execute(
+        "SELECT count(*) FILTER (WHERE created_at >= %s), count(*) FILTER (WHERE status = 'closed' AND closed_at >= %s) "
+        "FROM incidents WHERE source = %s AND source_instance = %s", (week_ago, week_ago, SOURCE, instance)).fetchone()
+    # In "suggest" mode the agent suggests incidents (a person opens them); in "open" mode it opens them itself.
+    suggests = load_incident_settings(conn).mode == "suggest"
+    incidents_sql = ("(SELECT count(*) FROM incident_suggestions s JOIN alerts a ON a.id = s.alert_id "
+                     "        WHERE a.source = %s AND a.source_instance = %s AND s.created_at >= %s), " if suggests else
+                     "(SELECT count(*) FROM incidents WHERE source = %s AND source_instance = %s AND created_by = 'agent' "
+                     "        AND created_at >= %s), ")
+    agent_week = conn.execute(
+        "SELECT (SELECT count(*) FROM agent_runs WHERE source = %s AND source_instance = %s AND started_at >= %s "
+        "        AND status = 'ok'), " + incidents_sql +
+        "(SELECT count(*) FROM actions WHERE source = %s AND source_instance = %s AND requested_by = 'agent' "
+        "        AND requested_at >= %s)", (SOURCE, instance, week_ago) * 3).fetchone()
     avg = round(sum(x["score"] for x in devices) / len(devices)) if devices else None
     last_event = conn.execute("SELECT max(collected_at) FROM events WHERE source = %s AND source_instance = %s",
                               (SOURCE, instance)).fetchone()[0]
@@ -463,7 +519,14 @@ def dashboard(conn, instance: str, now: datetime) -> dict[str, Any]:
                     "not_reporting": sum(x["not_reporting"] for x in devices), "avg_health": avg},
         "alerts": {"open": sum(n for *_, n in inc), "by_vendor": by_vendor},
         "incidents": {"open": sum(incident_levels.values()),
-                      "by_level": {str(k): incident_levels.get(k, 0) for k in (1, 2, 3, 4)}},
+                      "by_level": {str(k): incident_levels.get(k, 0) for k in (1, 2, 3, 4)},
+                      "opened_week": inc_week[0], "closed_week": inc_week[1]},
+        "agent_week": {"reviews": agent_week[0], "incidents": agent_week[1],
+                       "incidents_word": "suggested" if suggests else "opened", "actions_suggested": agent_week[2]},
+        # How many devices score 80-100%, 60-79% and under 60% (the Overview's health line, 12/17).
+        "health_bands": {"good": sum(1 for x in devices if x["score"] >= 80),
+                         "fair": sum(1 for x in devices if 60 <= x["score"] < 80),
+                         "poor": sum(1 for x in devices if x["score"] < 60)},
         "actions_pending": actions_pending,
         "agent_today": agent_today,
         "events_week": {"total": total_week,

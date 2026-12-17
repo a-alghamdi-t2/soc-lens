@@ -10,9 +10,13 @@ def test_dashboard_numbers(db_url, data):
     with connect(db_url) as conn:
         d = views.dashboard(conn, INSTANCE, NOON)
     assert d["devices"] == {"total": 2, "critical": 2, "failing": 2, "not_reporting": 0, "avg_health": d["devices"]["avg_health"]}
+    assert d["health_bands"] == {"good": 0, "fair": 1, "poor": 1}  # 80-100%, 60-79%, under 60% (12/17)
     assert d["alerts"]["open"] == 2
     assert d["alerts"]["by_vendor"]["4"] == 2 and "by_agent" not in d["alerts"]
-    assert d["actions_pending"] == 1 and d["incidents"] == {"open": 0, "by_level": {"1": 0, "2": 0, "3": 0, "4": 0}}
+    assert d["actions_pending"] == 1 and d["incidents"] == {"open": 0, "by_level": {"1": 0, "2": 0, "3": 0, "4": 0},
+                                                            "opened_week": 0, "closed_week": 0}
+    # The executive Overview's week (12/17): both reviews (30 minutes and 14 hours ago) are in the last 7 days
+    assert d["agent_week"] == {"reviews": 2, "incidents": 0, "incidents_word": "opened", "actions_suggested": 1}
     # "Agent today" (12/10): the review 30 minutes ago counts; the one 14 hours ago was yesterday (NOON is midday)
     assert d["agent_today"] == {"reviews": 1, "failed": 0, "looks_resolved": 1, "memory_waiting": 1,
                                 "memory_devices": 1, "open_alerts": 2, "incidents_opened": 0}
@@ -20,6 +24,7 @@ def test_dashboard_numbers(db_url, data):
     assert len(d["events_week"]["days"]) == 7 and 20 <= d["events_week"]["total"] <= 30
     assert sum(map(sum, d["heat"]["counts"])) == d["events_week"]["total"]
     assert [c["label"] for c in d["checks"]][0] == "Kaspersky app installed"
+    assert len(d["checks"]) <= 8  # the checks chosen for the Overview; none chosen yet = the first 8 that are on
 
 
 def test_alert_tabs_detail_and_search(site):
@@ -72,6 +77,13 @@ def test_devices_and_their_memory(site):
     assert {i["id"] for i in d["alerts"]} >= {ids["threat"], ids["rule"]}
     assert admin.get("/api/devices/nope").status_code == 400
 
+    # Hardware from KSC's hardware inventory (12/17): on the device page, and in the list for the serial search
+    with connect(app.state.pool.conninfo) as conn:
+        conn.execute("UPDATE devices SET serial_number = 'SN-123', memory_mb = 4096 WHERE device_id = %s", (PC,))
+    assert {d["name"]: d["serial_number"] for d in admin.get("/api/devices").json()["items"]} == {"KSC-SRV": None, "LAB-PC01": "SN-123"}
+    d = admin.get(f"/api/devices/{PC}").json()
+    assert (d["serial_number"], d["memory_mb"], d["manufacturer"]) == ("SN-123", 4096, None)
+
 
 def test_ask_uses_the_chat_agent_and_keeps_the_conversation(site, model):
     app, admin, ids = site
@@ -101,9 +113,11 @@ def test_menu_counts_follow_the_pages(site):
     assert admin.get("/api/me").json()["instance"] == INSTANCE
     c = admin.get("/api/counts").json()
     assert c["alerts_open"] == 2 and c["actions_waiting"] == 1 and "last_event_saved" in c
+    assert c["looks_resolved"] == 1 and c["memory_waiting"] == 1  # waiting on the Alerts and Devices pages (12/17)
     analyst = analyst_for(app, admin, pages=["dashboard"])
     c = analyst.get("/api/counts").json()
     assert c["alerts_open"] is None and c["actions_waiting"] is None  # no Alerts or Actions page
+    assert c["looks_resolved"] is None and c["memory_waiting"] is None
 
 
 def test_agent_thinks_resolved_close_or_dismiss(site):

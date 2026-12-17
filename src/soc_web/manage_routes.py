@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from source_kaspersky.schema import utc_now
 
-from . import event_types, mail, manage, notify
+from . import event_types, mail, manage, notify, views
 from .app import db, need_ability, need_page, need_settings_view
 from .data_routes import _instance
 from .users import SETTINGS_ABILITIES, User
@@ -43,7 +43,7 @@ def get_actions(request: Request, group: str = "all", _: User = Depends(need_pag
 
 @router.get("/actions/devices")
 def get_action_devices(request: Request, _: User = Depends(need_page("actions")), conn: psycopg.Connection = Depends(db)):
-    return {"items": manage.action_devices(conn, _instance(request))}
+    return {"items": views.action_devices(conn, _instance(request), utc_now()), "checks": views.action_checks(conn)}
 
 
 @router.get("/actions/templates")
@@ -68,7 +68,9 @@ def post_action(body: RequestBody, request: Request, user: User = Depends(need_a
                 conn: psycopg.Connection = Depends(db)):
     if not user.can_open("actions"):
         raise HTTPException(403, "You do not have access to this page.")
-    return manage.request(conn, _instance(request), body.template_id, body.device_ids, body.reason, user.email)
+    # Someone who may approve actions doesn't approve their own request a second time (12/17)
+    return manage.request(conn, _instance(request), body.template_id, body.device_ids, body.reason, user.email,
+                          approve_now=user.can("approve_actions"))
 
 
 def _decide(action_id: int, approve: bool, body: DecideBody, user: User, conn) -> dict:

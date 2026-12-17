@@ -20,7 +20,7 @@ from soc_core.app_settings import set_setting
 from soc_core.incident_settings import IncidentSettings, load_incident_settings, save_incident_settings
 from source_kaspersky import actions as A
 from source_kaspersky.collector import CollectionSettings, load_collection_settings, save_collection_settings, start_of_today
-from source_kaspersky.health import BY_ID, CHECKS, HealthSettings, default_settings
+from source_kaspersky.health import BY_ID, CHECKS, OVERVIEW_MAX, HealthSettings, default_settings, overview_ids
 from source_kaspersky.health import load_settings as load_health, save_settings as save_health
 from source_kaspersky.parse import SOURCE
 
@@ -59,13 +59,6 @@ def actions_list(conn, instance: str, group: str = "all", limit: int = 200) -> d
     return {"counts": counts, "items": items}
 
 
-def action_devices(conn, instance: str) -> list[dict[str, str]]:
-    """Devices an action can target: KSC devices with an id (not name-only)."""
-    rows = conn.execute("SELECT device_id, COALESCE(device_name, device_id), group_name FROM devices "
-                        "WHERE source = %s AND source_instance = %s ORDER BY 2", (SOURCE, instance)).fetchall()
-    return [{"device_id": i, "name": n, "group": g} for i, n, g in rows]
-
-
 def templates_view(conn, instance: str) -> dict[str, Any]:
     """The Actions page's template list and prefix. Templates hidden by the prefix aren't listed."""
     prefix = A.load_prefix(conn)
@@ -97,7 +90,10 @@ def set_template(conn, instance: str, task_id: str, agent_can_suggest: bool, whe
     return templates_view(conn, instance)
 
 
-def request(conn, instance: str, template_id: str, device_ids: list[str], reason: str, by: str) -> dict[str, Any]:
+def request(conn, instance: str, template_id: str, device_ids: list[str], reason: str, by: str,
+            approve_now: bool = False) -> dict[str, Any]:
+    """A person's request. `approve_now` (12/17): someone who may approve actions asks and approves in one step;
+    their reason is the note, and the collector starts it in KSC on its next turn."""
     names = dict(conn.execute("SELECT device_id, COALESCE(device_name, device_id) FROM devices WHERE source = %s "
                               "AND source_instance = %s AND device_id = ANY(%s)", (SOURCE, instance, device_ids)).fetchall())
     unknown = [d for d in device_ids if d not in names]
@@ -110,10 +106,15 @@ def request(conn, instance: str, template_id: str, device_ids: list[str], reason
                 raise UserError("Those devices already have an open request of this template.")
             name = conn.execute("SELECT template_name FROM actions WHERE id = %s", (action_id,)).fetchone()[0]
             log_change(conn, f"action:{action_id}", None,
-                       {"requested": name, "devices": [names[d] for d in device_ids], "reason": reason.strip()}, by)
+                       {"requested": name, "devices": [names[d] for d in device_ids], "reason": reason.strip(),
+                        **({"status": "approved"} if approve_now else {})}, by)
+            if approve_now:
+                A.approve(conn, action_id, by, reason.strip())
     except A.ActionError as exc:
         raise UserError(str(exc)) from None
-    return {"id": action_id}
+    kept = set(conn.execute("SELECT device_ids FROM actions WHERE id = %s", (action_id,)).fetchone()[0])
+    left_out = [names[d] for d in device_ids if d not in kept]  # they already have an open request of this template
+    return {"id": action_id, "status": "approved" if approve_now else "pending", "left_out": left_out}
 
 
 def decide(conn, action_id: int, approve: bool, by: str, note: str = "") -> None:
@@ -142,9 +143,12 @@ def _errors(exc: ValidationError) -> str:
 
 def settings_all(conn) -> dict[str, Any]:
     health = load_health(conn)
+    shown = set(overview_ids(health))
     return {
         "health": {
-            "value": health.model_dump(),
+            # `overview` filled in (true/false) so the form shows what the Overview shows now
+            "value": {"checks": {k: {**c.model_dump(), "overview": k in shown} for k, c in health.checks.items()}},
+            "overview_max": OVERVIEW_MAX,
             "defaults": default_settings().model_dump(),
             "checks": [{"id": c.id, "label": c.label, "default_params": c.params, "default_enabled": c.enabled,
                         "default_critical": c.critical} for c in CHECKS],

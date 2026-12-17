@@ -6,10 +6,15 @@ def test_request_approve_and_reject_actions(site):
     app, admin, ids = site
     body = admin.get("/api/actions").json()
     assert body["counts"] == {"waiting": 1, "running": 0, "finished": 0}  # the agent's request from the seed
-    assert {d["name"] for d in admin.get("/api/actions/devices").json()["items"]} == {"KSC-SRV", "LAB-PC01"}
+    picker = admin.get("/api/actions/devices").json()
+    assert {d["name"] for d in picker["items"]} == {"KSC-SRV", "LAB-PC01"}
+    # The "Failing checks" filter (12/17): the checks that are on, and each device's failing ones
+    assert picker["checks"][0] == {"id": "antivirus_installed", "label": "Kaspersky app installed"}
+    assert all(set(d["failed_ids"]) <= {c["id"] for c in picker["checks"]} for d in picker["items"])
 
     r = admin.post("/api/actions", json={"template_id": "102", "device_ids": [SRV], "reason": "Databases are old"})
     new_id = r.json()["id"]
+    assert r.json()["status"] == "approved" and r.json()["left_out"] == []  # asks and approves in one step (12/17)
     again = admin.post("/api/actions", json={"template_id": "102", "device_ids": [SRV], "reason": "again"})
     assert again.status_code == 400 and "already have an open request" in again.json()["detail"]
     assert admin.post("/api/actions", json={"template_id": "108", "device_ids": [], "reason": "x"}).status_code == 400
@@ -17,8 +22,7 @@ def test_request_approve_and_reject_actions(site):
     assert hidden.status_code == 400 and "not available" in hidden.json()["detail"]
     assert admin.post("/api/actions", json={"kind": "full_scan", "device_ids": [SRV], "reason": "x"}).status_code == 422
 
-    assert admin.post(f"/api/actions/{new_id}/approve", json={}).status_code == 200
-    assert admin.post(f"/api/actions/{new_id}/approve", json={}).status_code == 400  # not pending any more
+    assert admin.post(f"/api/actions/{new_id}/approve", json={}).status_code == 400  # already approved
     pending = next(a for a in admin.get("/api/actions?group=waiting").json()["items"])
     assert admin.post(f"/api/actions/{pending['id']}/reject", json={"note": ""}).status_code == 400  # needs a reason
     assert admin.post(f"/api/actions/{pending['id']}/reject", json={"note": "Lab test only"}).status_code == 200
@@ -26,6 +30,7 @@ def test_request_approve_and_reject_actions(site):
     assert body["counts"] == {"waiting": 0, "running": 1, "finished": 1}
     decided = {a["id"]: a for a in body["items"]}
     assert decided[new_id]["status"] == "approved" and decided[new_id]["decided_by"] == ADMIN_NAME
+    assert decided[new_id]["decision_note"] == "Databases are old"  # the reason is the note
 
 
 def test_actions_need_the_page_and_approving_needs_the_ability(site):
@@ -36,7 +41,7 @@ def test_actions_need_the_page_and_approving_needs_the_ability(site):
     assert viewer.post("/api/actions", json={"template_id": "108", "device_ids": [SRV], "reason": "x"}).status_code == 403
     requester = analyst_for(app, admin, pages=["actions"], abilities=["request_actions"], email="requester@example.com")
     r = requester.post("/api/actions", json={"template_id": "108", "device_ids": [SRV], "reason": "Check the server"})
-    assert r.status_code == 200
+    assert r.status_code == 200 and r.json()["status"] == "pending"  # can't approve: waits for someone who can
     assert requester.post(f"/api/actions/{r.json()['id']}/approve", json={}).status_code == 403
     approver = analyst_for(app, admin, pages=["actions"], abilities=["approve_actions"], email="approver@example.com")
     assert approver.post(f"/api/actions/{r.json()['id']}/approve", json={}).status_code == 200
@@ -98,6 +103,17 @@ def test_settings_are_checked_before_saving(site, db_url):
     assert admin.put("/api/settings/health", json={"checks": checks}).status_code == 200
     assert admin.get("/api/settings").json()["health"]["value"]["checks"]["recent_full_scan"]["params"]["full_scan_max_age_days"] == 14
 
+    # The Overview shows at most 8 checks (12/17); nothing chosen = the first 8 that are on
+    on = [k for k, c in checks.items() if c["enabled"]]
+    assert [k for k, c in admin.get("/api/settings").json()["health"]["value"]["checks"].items() if c["overview"]] == on[:8]
+    nine = {k: {**c, "overview": c["enabled"]} for k, c in checks.items()}
+    if len(on) > 8:
+        r = admin.put("/api/settings/health", json={"checks": nine})
+        assert r.status_code == 400 and "at most 8" in r.json()["detail"]
+    two = {k: {**c, "overview": k in on[:2]} for k, c in checks.items()}
+    assert admin.put("/api/settings/health", json={"checks": two}).status_code == 200
+    assert [c["id"] for c in admin.get("/api/dashboard").json()["checks"]] == on[:2]
+
     agent = s["agent"]["value"]
     assert admin.put("/api/settings/agent", json={**agent, "max_runs_per_cycle": 0}).status_code == 400
     assert admin.put("/api/settings/agent", json={**agent, "batch_size": 80}).status_code == 400  # a sweep setting: gone
@@ -107,7 +123,7 @@ def test_settings_are_checked_before_saving(site, db_url):
     assert admin.put("/api/settings/rules", json={}).status_code == 422
 
     log = admin.get("/api/changelog?kind=settings").json()["items"]
-    assert [x["key"] for x in log] == ["actions", "agent", "health_checks"] and log[0]["changed_by"] == ADMIN
+    assert [x["key"] for x in log] == ["actions", "agent", "health_checks", "health_checks"] and log[0]["changed_by"] == ADMIN
 
 
 def test_settings_need_the_ability(site):

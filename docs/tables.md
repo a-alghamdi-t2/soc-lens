@@ -79,6 +79,9 @@ One row per device: its current state, overwritten every refresh (every 15 minut
 | computer_type | Device type | KLHST_WKS_CTYPE |
 | created_in_ksc | When KSC added it | KLHST_WKS_CREATED |
 | raw | The full KSC record | |
+| serial_number / manufacturer / cpu | From KSC's hardware inventory (migration 0009), matched by device name | HWInvStorageSrvViewName: SerialNumber, Manufacturer, CPU |
+| memory_mb / disk_gb | Memory in MB, disk in GB (same source) | MemorySize, DiskSize |
+| hardware_seen_at | When KSC last scanned the hardware | LastVisible |
 
 ### checkpoints
 Bookmarks: how far a reader has got.

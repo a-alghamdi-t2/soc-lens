@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { actKey, ago, api, hasAbility, alrKey, refreshCounts, when } from '../api.js';
+import { actKey, ago, api, hasAbility, alrKey, plural, refreshCounts, when } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Empty, PageHead } from '../components/Bits.jsx';
 import Icon from '../components/Icon.jsx';
+import Select from '../components/Select.jsx';
 import { Said } from '../components/Detail.jsx';
 import Loader from '../components/Loader.jsx';
 import Confirm from '../components/Confirm.jsx';
@@ -70,29 +71,49 @@ function Templates({ data, canEdit, onSaved }) {
   );
 }
 
-function NewRequest({ templates, onDone, onCancel }) {
+const SHOW = [['all', 'All'], ['critical', 'Critical'], ['failing', 'Failing a check'], ['silent', 'Not reporting']];
+const KSC_OPTS = [['', 'Any'], ['critical', 'Critical'], ['warning', 'Warning'], ['ok', 'OK']];
+
+// New request (12/17): the same filters as the Devices page to choose devices quickly, full device names,
+// and one step for someone who may approve actions: their note is the reason, and it runs.
+function NewRequest({ templates, canApprove, onDone, onCancel }) {
   const { data } = useData('/actions/devices');
   const [template, setTemplate] = useState(templates[0]?.task_id || '');
   const [chosen, setChosen] = useState(new Set());
   const [reason, setReason] = useState('');
   const [q, setQ] = useState('');
+  const [group, setGroup] = useState('');
+  const [show, setShow] = useState('all');
+  const [ksc, setKsc] = useState('');
+  const [fails, setFails] = useState([]); // check ids: devices failing all of them, as on the Devices page
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const devices = useMemo(() => (data?.items || []).filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase())), [data, q]);
+  const all = data?.items || [];
+  const groups = useMemo(() => [...new Set(all.map((d) => d.group).filter(Boolean))].sort(), [all]);
+  const devices = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return all.filter((d) => (!t || d.name.toLowerCase().includes(t) || (d.ip || '').includes(t) || (d.serial_number || '').toLowerCase().includes(t))
+      && (!group || d.group === group) && (!ksc || d.ksc_status === ksc)
+      && fails.every((f) => (d.failed_ids || []).includes(f))
+      && (show === 'all' || (show === 'critical' && d.critical) || (show === 'failing' && d.failing) || (show === 'silent' && d.not_reporting)));
+  }, [all, q, group, show, ksc, fails]);
+  const shownChosen = devices.filter((d) => chosen.has(d.device_id)).length;
 
   function toggle(id) { setChosen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
+  function chooseShown() { setChosen((s) => new Set([...s, ...devices.map((d) => d.device_id)])); }
+  function clearAll() { setChosen(new Set()); }
 
   async function submit(e) {
     e.preventDefault();
     setBusy(true); setError('');
     try {
       const r = await api('/actions', { method: 'POST', body: { template_id: template, device_ids: [...chosen], reason } });
-      onDone(r.id);
+      onDone(r.id, r.status, r.left_out || []);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
 
   return (
-    <form className="card" onSubmit={submit} style={{ borderColor: 'var(--accent-line)' }}>
+    <form className="card" onSubmit={submit}>
       <div className="card-h"><h2>New request</h2><button type="button" className="icon-btn" onClick={onCancel} aria-label="Cancel"><Icon name="x" size={14} /></button></div>
       <div className="card-b">
         <div className="field">
@@ -109,27 +130,41 @@ function NewRequest({ templates, onDone, onCancel }) {
         </div>
         <div className="field">
           <span className="field-label">Devices <span className="faint">{chosen.size} chosen</span></span>
-          <div className="search"><Icon name="search" size={14} /><label htmlFor="devq" className="sr-only">Filter devices</label><input id="devq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter devices" /></div>
-          <div className="device-pick">
+          <div className="bar-tools pick-tools">
+            <div className="search" style={{ width: 260 }}><Icon name="search" size={14} /><label htmlFor="devq" className="sr-only">Search devices</label>
+              <input id="devq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, IP or serial" /></div>
+            <Select label="Group" value={group} onChange={setGroup} options={[{ value: '', label: 'All' }, ...groups.map((g) => ({ value: g, label: g }))]} />
+            <Select label="Show" value={show} onChange={setShow} search={false} options={SHOW.map(([value, label]) => ({ value, label }))} />
+            <Select label="KSC" value={ksc} onChange={setKsc} search={false} options={KSC_OPTS.map(([value, label]) => ({ value, label }))} />
+            <Select label="Failing" multi value={fails} onChange={setFails} placeholder="Any check"
+              options={(data?.checks || []).map((c) => ({ value: c.id, label: c.label, count: all.filter((d) => (d.failed_ids || []).includes(c.id)).length }))} />
+            <span className="grow" />
+            <button type="button" className="btn sm" onClick={chooseShown} disabled={!devices.length || shownChosen === devices.length}>
+              Select all shown{devices.length ? ` (${devices.length})` : ''}</button>
+            <button type="button" className="btn sm quiet" onClick={clearAll} disabled={!chosen.size}>Clear</button>
+          </div>
+          <div className="device-pick2">
             {devices.map((d) => (
               <label key={d.device_id} className={chosen.has(d.device_id) ? 'on' : ''}>
                 <input type="checkbox" checked={chosen.has(d.device_id)} onChange={() => toggle(d.device_id)} />
-                <span className="ell grow">{d.name}</span><span className="small faint ell">{d.group || ''}</span>
+                <span className="dp-name">{d.name}</span>
+                <span className="dp-meta">{d.group || 'No group'}{d.critical ? <em className="crit">Critical</em> : d.not_reporting ? <em className="warn">Not reporting</em> : null}</span>
               </label>
             ))}
             {data && devices.length === 0 && <Empty text="No devices match." />}
           </div>
         </div>
         <div className="field">
-          <label htmlFor="reason">Reason</label>
+          <label htmlFor="reason">Note</label>
           <input id="reason" className="input" required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why should this run?" />
         </div>
         {error && <div className="notice error">{error}</div>}
       </div>
       <div className="card-f">
-        <button className="btn primary" disabled={busy || chosen.size === 0 || !template}>{busy ? 'Sending' : 'Send request'}</button>
+        <button className="btn primary" disabled={busy || chosen.size === 0 || !template}>
+          {busy ? 'Sending' : canApprove ? <><Icon name="play" size={14} />Run on {plural(chosen.size, 'device')}</> : 'Send request'}</button>
         <button type="button" className="btn quiet" onClick={onCancel}>Cancel</button>
-        <span className="hint">Someone who can approve actions decides; the collector then starts it in KSC.</span>
+        <span className="hint">{canApprove ? 'Starts in KSC within a minute. You are recorded as the approver.' : 'Someone who can approve actions decides; then it starts in KSC.'}</span>
       </div>
     </form>
   );
@@ -165,7 +200,7 @@ function ActionCard({ a, canApprove, onChanged }) {
             <span><span className="k">Asked</span>{ago(a.requested_at)}</span>
             {a.alert_id && <span><span className="k">Alert</span><Link className="link accent" to={`/alerts?status=all&id=${a.alert_id}`}>{alrKey(a.alert_id)}</Link></span>}
             {a.decided_by && <span><span className="k">{a.status === 'rejected' ? 'Rejected by' : 'Approved by'}</span>{a.decided_by}, {when(a.decided_at)}</span>}
-            {a.decision_note && <span><span className="k">Note</span>{a.decision_note}</span>}
+            {a.decision_note && a.decision_note !== a.reason && <span><span className="k">Note</span>{a.decision_note}</span>}
             {st.note && <span><span className="k">Next</span>{st.note}</span>}
           </div>
           {a.error && <div className="notice error" style={{ marginTop: 10 }}>{a.error}</div>}
@@ -194,7 +229,7 @@ function ActionCard({ a, canApprove, onChanged }) {
             <tbody>
               {results.map(([id, r]) => (
                 <tr key={id}>
-                  <td><span className="ell t1">{r.name || id}</span></td>
+                  <td><span className="t1 wrap-name">{r.name || id}</span></td>
                   <td>
                     <span className="status"><i style={{ background: DEVICE_STATE[r.state] || 'var(--faint)' }} />{r.state}{r.percent != null && r.state === 'running' ? `, ${r.percent}%` : ''}</span>
                     {r.state === 'running' && r.percent != null && <div className="bar" style={{ marginTop: 6 }}><div style={{ width: `${r.percent}%`, background: 'var(--accent)' }} /></div>}
@@ -226,9 +261,12 @@ export default function Actions() {
     if (data && window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'center' });
   }, [data]);
 
-  function done(id) {
-    setCreating(false); toast('Request sent', `${actKey(id)} is waiting for approval.`);
-    setParams({ group: 'waiting' }, { replace: true }); reload(); refreshCounts();
+  function done(id, status, leftOut) {
+    setCreating(false);
+    const extra = leftOut.length ? ` Left out, already requested: ${leftOut.join(', ')}.` : '';
+    if (status === 'approved') toast('Action approved', `${actKey(id)} starts in KSC within a minute.${extra}`);
+    else toast('Request sent', `${actKey(id)} is waiting for approval.${extra}`);
+    setParams({ group: status === 'approved' ? 'running' : 'waiting' }, { replace: true }); reload(); refreshCounts();
   }
 
   return (
@@ -237,7 +275,7 @@ export default function Actions() {
         {!creating && canRequest && <button type="button" className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={15} />New request</button>}
       </PageHead>
       {tpl && <Templates data={tpl} canEdit={canEdit} onSaved={setTpl} />}
-      {creating && canRequest && tpl && <NewRequest templates={tpl.items} onDone={done} onCancel={() => { setCreating(false); setParams({ group }, { replace: true }); }} />}
+      {creating && canRequest && tpl && <NewRequest templates={tpl.items} canApprove={canApprove} onDone={done} onCancel={() => { setCreating(false); setParams({ group }, { replace: true }); }} />}
       <div className="seg" role="group" aria-label="Show" style={{ alignSelf: 'flex-start' }}>
         {GROUPS.map(([k, l]) => (
           <button key={k} type="button" className={group === k ? 'on' : ''} onClick={() => setParams({ group: k }, { replace: true })}>

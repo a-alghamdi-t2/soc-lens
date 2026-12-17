@@ -42,10 +42,19 @@ EVENT_ATTRIBUTES = [
 ]
 
 
+# KSC hardware inventory (SrvView "HWInvStorageSrvViewName"), read with the device list (12/17).
+HARDWARE_ATTRIBUTES = ["Id", "Type", "Name", "Manufacturer", "SerialNumber", "CPU", "MemorySize", "DiskSize",
+                       "LastVisible", "IsWrittenOff"]
+
+
 class EventSource(Protocol):
     """What the collector needs from KSC (the real API or the fake)."""
 
     def read_devices(self) -> list[dict[str, Any]]: ...
+
+    def read_hardware(self) -> list[dict[str, Any]]:
+        """KSC's hardware inventory records (serial numbers etc., see hardware.py)."""
+        ...
 
     def highest_event_id(self) -> int | None: ...
 
@@ -88,6 +97,26 @@ class KscClient:
         finally:
             chunks.Release(accessor)
         return devices
+
+    def read_hardware(self) -> list[dict[str, Any]]:
+        from KlAkOAPI.Params import KlAkArray, paramParams
+        from KlAkOAPI.SrvView import KlAkSrvView
+
+        view = KlAkSrvView(self.server)
+        order = KlAkArray([paramParams({"Name": "Id", "Asc": True})])
+        iterator = view.ResetIterator("HWInvStorageSrvViewName", "", HARDWARE_ATTRIBUTES, order, {}, 600).OutPar("wstrIteratorId")
+        rows: list[dict[str, Any]] = []
+        try:
+            total = view.GetRecordCount(iterator).RetVal()
+            for start in range(0, total, 200):
+                block = view.GetRecordRange(iterator, start, min(start + 200, total) - 1).OutPar("pRecords")
+                if block is None or "KLCSP_ITERATOR_ARRAY" not in block:
+                    break
+                records = block["KLCSP_ITERATOR_ARRAY"]
+                rows.extend(_plain(records[i]) for i in range(len(records)))
+        finally:
+            view.ReleaseIterator(iterator)
+        return rows
 
     def _events(self, flt: str, ascending: bool, limit: int) -> list[dict[str, Any]]:
         from KlAkOAPI.Params import KlAkArray, paramParams

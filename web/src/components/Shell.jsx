@@ -58,8 +58,13 @@ export default function Shell() {
     return () => window.removeEventListener('keydown', key);
   }, [canAsk]);
 
-  // Numbers only on what waits for a person (batch 8).
-  const count = { incidents: counts?.incidents_open, actions: counts?.actions_waiting };
+  // Each page's number is what waits for a person there (12/17: decisions are made in their own page).
+  const count = {
+    incidents: [counts?.incident_suggestions, 'incident suggestions from the agent to accept or dismiss'],
+    alerts: [counts?.looks_resolved, 'alerts the agent thinks are over, to close or keep open'],
+    devices: [counts?.memory_waiting, 'device memory changes to approve or reject'],
+    actions: [counts?.actions_waiting, 'actions waiting for approval'],
+  };
   const groups = [...new Set(MENU.map((m) => m.group))];
   const nav = ({ isActive }) => `nav${isActive ? ' active' : ''}`;
   const [scrolled, setScrolled] = useState(false);
@@ -88,7 +93,7 @@ export default function Shell() {
               {items.map((m) => (
                 <NavLink key={m.key} to={m.path} className={nav} title={folded ? m.label : undefined}>
                   <Icon name={m.icon} /><span className="text">{m.label}</span>
-                  {count[m.key] > 0 && <span className={`count${m.key === 'actions' || m.key === 'incidents' ? ' hot' : ''}`}>{count[m.key]}</span>}
+                  {count[m.key]?.[0] > 0 && <span className="count" title={`${count[m.key][0]} ${count[m.key][1]}`}>{count[m.key][0]}</span>}
                 </NavLink>
               ))}
             </div>

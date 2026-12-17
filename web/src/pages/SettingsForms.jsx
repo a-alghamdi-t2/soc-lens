@@ -86,6 +86,8 @@ export function HealthSettings() {
   const on = checks.filter((c) => e.draft.checks[c.id]?.enabled);
   const total = Math.round(on.reduce((s, c) => s + Number(e.draft.checks[c.id].weight || 0), 0) * 100) / 100;
   const good = Math.abs(total - 100) < 0.01;
+  const maxShown = data.health.overview_max || 8;
+  const shown = on.filter((c) => e.draft.checks[c.id].overview).length;
 
   function shareEqually() {
     const share = Math.round((100 / on.length) * 100) / 100;
@@ -121,7 +123,8 @@ export function HealthSettings() {
       </section>
 
       <section className="card">
-        <div className="cl-head"><span>On</span><span>Check</span><span>Weight</span><span>Critical</span><span>When it fails</span></div>
+        <div className="cl-head"><span>On</span><span>Check</span><span>Weight</span><span>Critical</span>
+          <span title={`Shown on the Overview, at most ${maxShown}`}>Overview <span className="faint">{shown}/{maxShown}</span></span><span>When it fails</span></div>
         {checks.map((c) => {
           const v = e.draft.checks[c.id];
           const params = Object.entries(v.params);
@@ -137,6 +140,9 @@ export function HealthSettings() {
                     <NumberField value={v.weight} min={0} max={100} step={0.5} suffix="%" width={100} label={`${c.label} weight`} onChange={(x) => set(c.id, { weight: x })} />
                   </span>
                   <span className="cl-crit"><Switch on={v.critical} label={`${c.label}: critical (failing it makes the device Critical)`} onChange={(x) => set(c.id, { critical: x })} /></span>
+                  <span className="cl-crit" title={!v.overview && shown >= maxShown ? `At most ${maxShown} checks show on the Overview` : undefined}>
+                    <Switch on={!!v.overview} disabled={!v.overview && shown >= maxShown} label={`${c.label}: show on the Overview`} onChange={(x) => set(c.id, { overview: x })} />
+                  </span>
                   <span className="cl-params">
                     {params.length === 0 && <span className="faint">Pass or fail, no threshold</span>}
                     {params.map(([k, val]) => {

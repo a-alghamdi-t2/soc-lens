@@ -9,6 +9,8 @@ import Icon from '../components/Icon.jsx';
 import Select from '../components/Select.jsx';
 import Loader from '../components/Loader.jsx';
 import Memory from '../components/Memory.jsx';
+import { toast } from '../components/Toast.jsx';
+import { saveCsv } from '../csv.js';
 import { useData } from '../useData.js';
 
 function DeviceDetail({ id }) {
@@ -29,7 +31,9 @@ function DeviceDetail({ id }) {
   ];
   const about = [['Group', d.group_path || d.group], ['Operating system', d.os], ['IP address', d.ip], ['Domain', d.domain],
     ['Kaspersky', d.protection_version], ['Network Agent', d.agent_version], ['Last KSC contact', d.last_agent_contact ? ago(d.last_agent_contact) : 'Never'],
-    ['Databases from', when(d.bases_time)], ['Last full scan', when(d.last_full_scan)], ['Restart pending', d.reboot_required ? 'Yes' : 'No']];
+    ['Databases from', when(d.bases_time)], ['Last full scan', when(d.last_full_scan)], ['Restart pending', d.reboot_required ? 'Yes' : 'No'],
+    ['Serial number', d.serial_number], ['Manufacturer', d.manufacturer], ['CPU', d.cpu],
+    ['Memory', d.memory_mb ? `${Math.round(d.memory_mb / 1024)} GB` : null], ['Disk', d.disk_gb ? `${d.disk_gb} GB` : null]];
   return (
     <>
       <PageHead title={d.name} back={back} />
@@ -112,7 +116,8 @@ export default function Devices() {
 
   const items = useMemo(() => {
     const out = (data?.items || []).filter((d) =>
-      (!q || d.name.toLowerCase().includes(q.toLowerCase()) || (d.ip || '').includes(q))
+      (!q || d.name.toLowerCase().includes(q.toLowerCase()) || (d.ip || '').includes(q)
+        || (d.serial_number || '').toLowerCase().includes(q.trim().toLowerCase()))
       && (!group || d.group === group)
       && (only === 'all' || (only === 'critical' && d.critical) || (only === 'failing' && d.failed.length) || (only === 'silent' && d.not_reporting))
       && (!ksc || d.ksc_status === ksc)
@@ -123,6 +128,16 @@ export default function Devices() {
   }, [data, q, group, only, ksc, fails, ringFilter, memory]);
   useEffect(() => { setPage(1); }, [q, group, only, ksc, fails, memory]);
   const shown = items.slice((page - 1) * PAGE, page * PAGE);
+
+  // Download CSV (12/17): exactly the devices the current filters show, all pages.
+  function downloadCsv() {
+    const state = (d) => [d.critical ? 'Critical' : d.failed.length ? 'Failing' : 'Healthy', d.not_reporting ? 'Not reporting' : ''].filter(Boolean).join(', ');
+    const name = saveCsv('soc-lens-devices', ['Device', 'IP address', 'Serial number', 'Group', 'State', 'KSC status', 'Health %',
+      'Failing checks', 'Open alerts', 'Last KSC contact'], items.map((d) => [d.name, d.ip, d.serial_number, d.group, state(d),
+      d.ksc_status ? KSC_STATUS[d.ksc_status]?.[0] || d.ksc_status : '', Math.round(d.score), d.failed.join('; '), d.open_alerts,
+      d.last_agent_contact ? new Date(d.last_agent_contact).toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' }) : '']));
+    toast('Downloaded', `${name}, ${plural(items.length, 'device')}`);
+  }
 
   // A ring click opens the list below with a short slide, and brings it into view.
   const pick = (fn) => {
@@ -137,7 +152,9 @@ export default function Devices() {
   const n = s?.devices || 0;
   return (
     <>
-      <PageHead title="Devices" />
+      <PageHead title="Devices">
+        {data && <button type="button" className="btn" onClick={downloadCsv} disabled={!items.length}><Icon name="download" size={15} />Download CSV</button>}
+      </PageHead>
 
       {s && (
         <>
@@ -174,7 +191,7 @@ export default function Devices() {
         <div className="search" style={{ width: 280 }}>
           <Icon name="search" size={15} />
           <label htmlFor="dq" className="sr-only">Search devices</label>
-          <input id="dq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or IP" />
+          <input id="dq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, IP or serial" />
         </div>
         <Select label="Show" value={only} onChange={setOnly} search={false} options={FILTERS.map(([k, l]) => ({ value: k, label: l }))} />
         <Select label="Group" value={group} onChange={setGroup}
@@ -201,7 +218,7 @@ export default function Devices() {
               {shown.map((d) => (
                 <tr key={d.device_id} className="click" tabIndex={0} onClick={() => open(d)} onKeyDown={(e) => { if (e.key === 'Enter') open(d); }}>
                   <td>
-                    <div className="t1 ell">{d.name}</div>
+                    <div className="t1 wrap-name">{d.name}</div>
                     <div className="t2"><span className="ell">{d.ip || d.group || 'No group'}</span></div>
                   </td>
                   <td>

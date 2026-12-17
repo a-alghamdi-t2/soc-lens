@@ -172,3 +172,33 @@ def test_new_installation_collects_only_today(conn):
     # with a bookmark, an empty date means "carry on": nothing is skipped
     again = collect_once(FakeKsc(), conn, "lab", now=NOW, start_today_if_new=True)
     assert again.events_skipped == 0
+
+
+def test_hardware_is_matched_to_devices_by_name(conn):
+    """12/17: serial numbers etc. from KSC's hardware inventory, matched by device name; kept on later refreshes."""
+    s = collect_once(FakeKsc(), conn, "lab", now=NOW)
+    assert s.hardware == 2  # the printer and the PC with no device are left out
+    rows = dict(conn.execute("SELECT device_name, serial_number FROM devices WHERE source_instance = 'lab'").fetchall())
+    assert rows == {"KSC-SRV": "1000-0000-0000-0000-0000-0000-28", "LAB-PC01": "9400-0000-0000-0000-0000-0000-47"}
+    mem, disk, seen = conn.execute("SELECT memory_mb, disk_gb, hardware_seen_at FROM devices WHERE device_name = 'KSC-SRV'").fetchone()
+    assert (mem, disk, seen) == (8192, 127, datetime(2026, 12, 17, 7, 7, tzinfo=timezone.utc))
+
+    class NoHardware(FakeKsc):  # e.g. the account may not read the hardware inventory
+        def read_hardware(self):
+            raise RuntimeError("access denied")
+
+    s = collect_once(NoHardware(), conn, "lab", now=NOW)
+    assert s.hardware == 0 and any("hardware inventory" in w for w in s.warnings)
+    assert conn.execute("SELECT count(serial_number) FROM devices WHERE source_instance = 'lab'").fetchone()[0] == 2  # kept
+
+
+def test_hardware_name_used_by_two_devices_is_skipped():
+    from source_kaspersky.hardware import match
+    from source_kaspersky.parse import parse_device
+
+    raw = FakeKsc().read_devices()
+    twin = dict(raw[0], KLHST_WKS_HOSTNAME="another-id")  # a second device named KSC-SRV
+    devices = [parse_device(r, source_instance="lab", refreshed_at=NOW) for r in raw + [twin]]
+    found, s = match(devices, FakeKsc().read_hardware())
+    assert (s.pcs, s.matched, s.ambiguous, s.unmatched) == (3, 1, 1, 1)
+    assert [d.device_name for d in devices if d.device_id in found] == ["LAB-PC01"]

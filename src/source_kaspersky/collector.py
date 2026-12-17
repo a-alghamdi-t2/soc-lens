@@ -25,7 +25,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict
 from soc_core.app_settings import get_setting, set_setting
 from source_kaspersky.client import EventSource
 from source_kaspersky.parse import device_ids_by_name, parse_device, parse_event
-from source_kaspersky.store import load_checkpoint, load_device_lookup, save_devices, save_events_page
+from source_kaspersky import hardware
+from source_kaspersky.store import load_checkpoint, load_device_lookup, save_devices, save_events_page, save_hardware
 from source_kaspersky.schema import utc_now
 
 log = logging.getLogger("soc_lens.collector")
@@ -59,6 +60,7 @@ def save_collection_settings(conn, settings: CollectionSettings, by: str) -> Non
 @dataclass
 class Summary:
     devices: int = 0
+    hardware: int = 0  # devices whose hardware (serial number) was matched this cycle
     events_read: int = 0
     events_saved: int = 0
     events_skipped: int = 0  # older than the start date
@@ -71,6 +73,23 @@ class Summary:
 
 
 # ---------- the cycle ----------
+
+def _refresh_hardware(conn, source: EventSource, instance: str, devices, summary: "Summary") -> None:
+    """Serial numbers etc. from KSC's hardware inventory, matched to devices by name. A failure here (e.g. the
+    account may not read the hardware inventory) is a warning, never a reason to stop collecting events."""
+    read = getattr(source, "read_hardware", None)
+    if read is None:
+        return
+    try:
+        found, s = hardware.match(devices, read())
+        save_hardware(conn, instance, found)
+    except Exception as exc:  # noqa: BLE001
+        summary.warn(f"Could not read KSC's hardware inventory (serial numbers): {exc}")
+        return
+    summary.hardware = len(found)
+    if s.ambiguous:
+        log.info("Hardware: %d PCs matched, %d skipped because their name fits more than one device, %d unmatched",
+                 s.matched, s.ambiguous, s.unmatched)
 
 def collect_once(
     source: EventSource,
@@ -92,6 +111,7 @@ def collect_once(
         save_devices(conn, devices)
         summary.devices = len(devices)
         lookup = device_ids_by_name(devices)
+        _refresh_hardware(conn, source, instance, devices, summary)
     else:
         lookup = load_device_lookup(conn, instance)
 
